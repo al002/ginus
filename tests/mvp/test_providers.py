@@ -1,0 +1,217 @@
+import sqlite3
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from ginus.api.app import create_app
+
+PORT = 18765
+BASE_URL = f"http://127.0.0.1:{PORT}"
+HEADERS = {
+    "Origin": "http://127.0.0.1:1420",
+    "Authorization": "Bearer test-sidecar-token",
+}
+PAYLOAD = {
+    "name": "openai",
+    "base_url": "https://openrouter.ai/api/v1",
+    "model": "gpt-5.4-nano",
+}
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("GINUS_API_TOKEN", "test-sidecar-token")
+    return create_app(tmp_path, PORT)
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app, base_url=BASE_URL, headers=HEADERS) as client:
+        yield client
+
+
+@pytest.fixture
+def provider(client):
+    response = client.post("/v1/providers", json=PAYLOAD)
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_crud_and_restart(app):
+    with TestClient(app, base_url=BASE_URL, headers=HEADERS) as client:
+        assert client.get("/v1/providers").json() == []
+        response = client.post("/v1/providers", json=PAYLOAD)
+        assert response.status_code == 201
+        created = response.json()
+        UUID(created["provider_id"])
+        path = f"/v1/providers/{created['provider_id']}"
+        assert response.headers["Location"] == BASE_URL + path
+        assert created == {
+            **PAYLOAD,
+            "provider_id": created["provider_id"],
+            "enabled": False,
+            "created_at": created["created_at"],
+            "updated_at": created["updated_at"],
+        }
+        assert client.get(path).json() == created
+        assert client.get("/v1/providers").json() == [created]
+        response = client.patch(path, json={"name": "  Renamed  ", "model": "other"})
+        assert response.status_code == 200
+        updated = response.json()
+        assert updated["name"] == "Renamed"
+        assert updated["model"] == "other"
+        assert updated["created_at"] == created["created_at"]
+        assert updated["updated_at"] >= created["updated_at"]
+        assert updated["base_url"] == created["base_url"]
+
+    with TestClient(app, base_url=BASE_URL, headers=HEADERS) as client:
+        assert client.get(path).json() == updated
+        response = client.delete(path)
+        assert response.status_code == 204
+        assert response.content == b""
+        assert client.get("/v1/providers").json() == []
+        assert client.get(path).status_code == 404
+
+
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+def test_missing_provider(client, method):
+    arguments = {"json": {"name": "updated"}} if method == "patch" else {}
+    response = getattr(client, method)(f"/v1/providers/{uuid4()}", **arguments)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "provider_not_found"}
+    assert (
+        getattr(client, method)("/v1/providers/invalid", **arguments).status_code == 422
+    )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "   "},
+        {"adapter": "openai_compatible"},
+        {"model": ""},
+        {"base_url": "ftp://localhost"},
+        {"base_url": "not a URL"},
+        {"name": None},
+        {"api_key": "key-must-not-be-stored"},
+        {"credential_state": "configured"},
+        {"credential_ref": "credential://untrusted"},
+        {"provider_id": str(uuid4())},
+    ],
+)
+def test_create_validation(client, changes):
+    response = client.post("/v1/providers", json={**PAYLOAD, **changes})
+    assert response.status_code == 422
+    assert client.get("/v1/providers").json() == []
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"name": " "},
+        {"model": None},
+        {"enabled": None},
+        {"base_url": None},
+        {"base_url": "file:///tmp/test"},
+        {"adapter": "ollama"},
+        {"credential_version": str(uuid4())},
+    ],
+)
+def test_patch_validation(client, provider, changes):
+    path = f"/v1/providers/{provider['provider_id']}"
+    assert client.patch(path, json=changes).status_code == 422
+    assert client.get(path).json() == provider
+
+
+def test_enabled_configuration(client):
+    response = client.post("/v1/providers", json={**PAYLOAD, "enabled": True})
+    assert response.status_code == 201
+    provider = response.json()
+    assert provider["enabled"] is True
+    path = f"/v1/providers/{provider['provider_id']}"
+    for enabled in (False, True):
+        response = client.patch(path, json={"enabled": enabled})
+        assert response.status_code == 200
+        assert response.json()["enabled"] is enabled
+        provider = response.json()
+    assert client.delete(path).status_code == 204
+    assert client.delete(path).status_code == 404
+
+
+def test_create_name_conflict(client, provider):
+    response = client.post("/v1/providers", json={**PAYLOAD, "name": "  openai  "})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "provider_name_conflict"}
+    assert client.get("/v1/providers").json() == [provider]
+    response = client.post("/v1/providers", json={**PAYLOAD, "name": "OpenAI"})
+    assert response.status_code == 201
+    assert response.json()["name"] == "OpenAI"
+
+
+def test_update_name_conflict_rolls_back(client, provider):
+    response = client.post("/v1/providers", json={**PAYLOAD, "name": "ollama"})
+    assert response.status_code == 201
+    other = response.json()
+    path = f"/v1/providers/{other['provider_id']}"
+    response = client.patch(
+        path, json={"name": "  openai  ", "model": "changed", "enabled": True}
+    )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "provider_name_conflict"}
+    assert client.get(path).json() == other
+    response = client.patch(path, json={"name": "ollama"})
+    assert response.status_code == 200
+    assert client.get(f"/v1/providers/{provider['provider_id']}").json() == provider
+
+
+def test_delete_referenced_provider(client, provider, tmp_path):
+    workspace_id, session_id = str(uuid4()), str(uuid4())
+    with sqlite3.connect(tmp_path / "data/app.sqlite3") as connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute(
+            """INSERT INTO workspaces (
+                workspace_id, name, root_path, root_identity, created_at
+            ) VALUES (?, 'test', ?, 'test-identity', ?)""",
+            (workspace_id, str(tmp_path), provider["created_at"]),
+        )
+        connection.execute(
+            """INSERT INTO sessions (
+                session_id, workspace_id, provider_id, title, messages_relpath,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, 'test', ?, ?, ?)""",
+            (
+                session_id,
+                workspace_id,
+                provider["provider_id"],
+                f"data/sessions/{session_id}/messages.jsonl",
+                provider["created_at"],
+                provider["created_at"],
+            ),
+        )
+    path = f"/v1/providers/{provider['provider_id']}"
+    response = client.delete(path)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "provider_in_use"}
+    assert client.get(path).json() == provider
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/v1/providers", PAYLOAD),
+        ("GET", "/v1/providers", None),
+        ("GET", f"/v1/providers/{uuid4()}", None),
+        ("PATCH", f"/v1/providers/{uuid4()}", {"name": "test"}),
+        ("DELETE", f"/v1/providers/{uuid4()}", None),
+    ],
+)
+def test_routes_require_token_host_and_origin(client, method, path, body):
+    for headers, expected in [
+        ({"Authorization": ""}, 401),
+        ({"Host": "localhost:18765"}, 403),
+        ({"Origin": "https://example.com"}, 403),
+    ]:
+        response = client.request(method, path, json=body, headers=headers)
+        assert response.status_code == expected
+    assert client.get("/v1/providers").json() == []

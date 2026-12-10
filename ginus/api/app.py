@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
+from ginus.api.routes.providers import router as providers_router
+
 logger = logging.getLogger("ginus")
 PROTOCOL_VERSION = 1
 PUBLIC_PATHS = ["/v1/health"]
@@ -122,6 +124,8 @@ def create_app(app_data: Path, port: int) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
     app.state.ready = False
+    app.state.app_db_path = app_data / "data" / "app.sqlite3"
+    app.include_router(providers_router, dependencies=[Depends(authorize)])
 
     @app.middleware("http")
     async def require_sidecar_token(request: Request, call_next):
