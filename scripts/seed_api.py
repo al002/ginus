@@ -18,7 +18,11 @@ def parse_args() -> argparse.Namespace:
     create = commands.add_parser("create", help="Create a provider")
     create.add_argument("--name", required=True)
     create.add_argument("--base-url", required=True, help="Model provider URL")
-    create.add_argument("--model", required=True)
+    create.add_argument(
+        "--models",
+        type=json.loads,
+        help='JSON model list, e.g. [{"name":"gpt-4.1","enabled":true}]',
+    )
     create.add_argument(
         "--enabled", action=argparse.BooleanOptionalAction, default=None
     )
@@ -32,7 +36,11 @@ def parse_args() -> argparse.Namespace:
     update.add_argument("provider_name")
     update.add_argument("--name")
     update.add_argument("--base-url", help="Model provider URL")
-    update.add_argument("--model")
+    update.add_argument(
+        "--models",
+        type=json.loads,
+        help="Replace the model list with a JSON array; [] clears the list",
+    )
     update.add_argument(
         "--enabled", action=argparse.BooleanOptionalAction, default=None
     )
@@ -52,7 +60,7 @@ def main() -> int:
 
     payload = {}
     if args.command in ("create", "update"):
-        for field in ("name", "base_url", "model", "enabled", "api_key"):
+        for field in ("name", "base_url", "models", "enabled", "api_key"):
             value = getattr(args, field)
             if value is not None:
                 payload[field] = value
