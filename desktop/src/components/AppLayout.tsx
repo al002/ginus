@@ -6,12 +6,14 @@ import { createSession, type Session } from '../types'
 import { BrandMark, Icon } from './Icon'
 import { SettingsPage } from './SettingsPage'
 import { SessionWorkspace } from './SessionWorkspace'
+import type { ConnectionState } from '../api/websocket'
 
 type View = 'workspace' | 'sessions'
 
-export function AppLayout({ theme, onThemeChange }: {
+export function AppLayout({ theme, onThemeChange, connectionState }: {
   theme: ThemePreference
   onThemeChange: (theme: ThemePreference) => void
+  connectionState: ConnectionState
 }) {
   const { t } = useTranslation()
   const [sessions, setSessions] = useState<Session[]>(() => [createSession()])
@@ -21,7 +23,7 @@ export function AppLayout({ theme, onThemeChange }: {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<'general' | 'models'>('general')
   const [textSize, setTextSize] = useTextSize()
-  const { providers, defaultModel, updateProvider, chooseDefault } = useProviders()
+  const { providers, defaultModel, updateProvider, chooseDefault, loadProviderDetail } = useProviders()
   const modelChoices = availableModels(providers)
   const settingsTriggerRef = useRef<HTMLElement | null>(null)
   const [query, setQuery] = useState('')
@@ -151,11 +153,11 @@ export function AppLayout({ theme, onThemeChange }: {
         </section>}
       </main>
       <footer className="app-statusbar" role="status">
-        <span className="app-connection-status"><span className="status-indicator" aria-hidden="true" />{t('layout.localSession')}</span>
+        <span className={`app-connection-status is-${connectionState}`}><span className="status-indicator" aria-hidden="true" />{t(`connection.${connectionState}`)}</span>
         <span>{t('layout.version')}</span>
       </footer>
     </div>
   </div>
-  {settingsOpen && <SettingsPage initialSection={settingsSection} theme={theme} onThemeChange={onThemeChange} textSize={textSize} onTextSizeChange={setTextSize} providers={providers} defaultModel={defaultModel} onProviderChange={updateProvider} onDefaultChange={chooseDefault} onBack={returnToApp} />}
+  {settingsOpen && <SettingsPage initialSection={settingsSection} theme={theme} onThemeChange={onThemeChange} textSize={textSize} onTextSizeChange={setTextSize} providers={providers} defaultModel={defaultModel} onProviderOpen={loadProviderDetail} onProviderChange={updateProvider} onDefaultChange={chooseDefault} onBack={returnToApp} />}
   </>
 }

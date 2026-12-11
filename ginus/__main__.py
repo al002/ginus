@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import errno
 import json
 import logging
 import socket
@@ -14,7 +15,21 @@ from ginus.api.app import PROTOCOL_VERSION, create_app
 
 async def run(args):
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind((args.host, args.port))
+    try:
+        if sys.platform == "win32":
+            # Windows SO_REUSEADDR permits multiple listeners on the same address.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Allow prompt restarts when closed connections remain in TIME_WAIT.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((args.host, args.port))
+    except OSError as error:
+        listener.close()
+        if error.errno == errno.EADDRINUSE:
+            raise RuntimeError(
+                f"地址 {args.host}:{args.port} 无法绑定，可能已有服务正在监听或连接尚未完全关闭"
+            ) from error
+        raise
     listener.listen(128)
     listener.setblocking(False)
     port = listener.getsockname()[1]

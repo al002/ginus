@@ -25,6 +25,13 @@
     "noSessions": "还没有会话。",
     "noSessionsHint": "开始对话后，就能在这里找到它。"
   },
+  "connection": {
+    "connected": "本地服务已连接",
+    "connecting": "正在连接本地服务…",
+    "reconnecting": "本地服务未连接 · 正在重试",
+    "disconnected": "本地服务未连接",
+    "configuration-error": "本地服务连接配置有误"
+  },
   "sessions": {
     "description": "回到上次停下的地方，继续向前。",
     "searchPlaceholder": "搜索会话…",

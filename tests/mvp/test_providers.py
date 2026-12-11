@@ -17,7 +17,7 @@ HEADERS = {
 }
 PAYLOAD = {
     "name": "openai",
-    "base_url": "https://openrouter.ai/api/v1",
+    "base_url": "https://api.openai.com/v1",
     "models": [
         {"name": "gpt-5.4-nano", "enabled": True},
         {"name": "gpt-4.1-mini", "enabled": False},
@@ -98,7 +98,7 @@ def test_crud_and_restart(app):
         assert created == {
             **PAYLOAD,
             "provider_id": created["provider_id"],
-            "enabled": True,
+            "enabled": False,
             "created_at": created["created_at"],
             "updated_at": created["updated_at"],
         }

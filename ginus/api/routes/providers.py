@@ -5,6 +5,7 @@
 #
 # uv run python scripts/seed_api.py create \
 #   --name openai --base-url https://openrouter.ai/api/v1 \
+#   --enabled \
 #   --models '[{"name":"openai/gpt-5.4-nano","enabled":true}]' \
 #   --api-key "your-provider-api-key"
 #
@@ -103,7 +104,9 @@ def update_provider(
             mode="json", exclude_unset=True, exclude={"api_key"}
         )
         if payload.models is not None:
-            changes["models"] = [model.model_dump(mode="json") for model in payload.models]
+            changes["models"] = [
+                model.model_dump(mode="json") for model in payload.models
+            ]
         store = CredentialStore(credentials_path())
         with store.locked():
             current = repository.get_by_name(provider_name)

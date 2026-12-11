@@ -25,6 +25,13 @@
     "noSessions": "No sessions yet.",
     "noSessionsHint": "Your conversations will appear here."
   },
+  "connection": {
+    "connected": "Local service connected",
+    "connecting": "Connecting to local service…",
+    "reconnecting": "Local service disconnected · retrying",
+    "disconnected": "Local service disconnected",
+    "configuration-error": "Local service connection configuration error"
+  },
   "sessions": {
     "description": "Pick up where you left off.",
     "searchPlaceholder": "Search sessions…",

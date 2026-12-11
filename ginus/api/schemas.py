@@ -52,7 +52,7 @@ class ProviderCreate(BaseModel):
     name: NonEmptyString
     base_url: HttpUrl
     models: Models = Field(default_factory=list)
-    enabled: bool = True
+    enabled: bool = False
     api_key: SecretStr | None = None
 
 

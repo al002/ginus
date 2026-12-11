@@ -2,30 +2,38 @@ import { useEffect, useState } from 'react'
 import { AppLayout } from './components/AppLayout'
 import { SplashScreen } from './components/SplashScreen'
 import { useTheme } from './theme'
-import { backendSocket } from './api/websocket'
+import { backendSocket, type ConnectionState } from './api/websocket'
 import './App.css'
 
-const SPLASH_DURATION_MS = 500
+const STARTUP_TIMEOUT_MS = 3_000
 
 export default function App() {
-  const [starting, setStarting] = useState(true)
+  const [startupTimedOut, setStartupTimedOut] = useState(false)
+  const [socketReady, setSocketReady] = useState(backendSocket.state === 'connected')
+  const [connectionState, setConnectionState] = useState<ConnectionState>(backendSocket.state)
   const [theme, setTheme] = useTheme()
 
   useEffect(() => {
+    const unsubscribe = backendSocket.onStateChange((state) => {
+      setConnectionState(state)
+      if (state === 'connected') setSocketReady(true)
+    })
     backendSocket.start()
-    return () => backendSocket.stop()
+    return () => {
+      unsubscribe()
+      backendSocket.stop()
+    }
   }, [])
 
   useEffect(() => {
-    // Temporary startup gate: show the splash for 500ms after mounting.
-    // TODO(startup): replace this timer with real initialization (backend readiness,
-    // configuration, credentials, and workspace restoration), including retry/error states.
-    const timer = window.setTimeout(() => setStarting(false), SPLASH_DURATION_MS)
-    // React StrictMode and unmounts must not leave a pending startup callback.
+    const timer = window.setTimeout(() => setStartupTimedOut(true), STARTUP_TIMEOUT_MS)
     return () => window.clearTimeout(timer)
   }, [])
 
-  return starting
+  // Add future initialization requirements here; the timeout always remains the upper bound.
+  const startupReady = [socketReady].every(Boolean)
+
+  return !startupReady && !startupTimedOut
     ? <SplashScreen />
-    : <AppLayout theme={theme} onThemeChange={setTheme} />
+    : <AppLayout theme={theme} onThemeChange={setTheme} connectionState={connectionState} />
 }
