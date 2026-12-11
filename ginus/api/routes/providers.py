@@ -1,3 +1,4 @@
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -12,12 +13,15 @@ def get_repository(request: Request) -> ProviderRepository:
     return ProviderRepository(request.app.state.app_db_path)
 
 
+Repository = Annotated[ProviderRepository, Depends(get_repository)]
+
+
 @router.post("", response_model=ProviderResponse, status_code=201)
 def create_provider(
     payload: ProviderCreate,
     response: Response,
     request: Request,
-    repository: ProviderRepository = Depends(get_repository),
+    repository: Repository,
 ):
     try:
         provider = repository.create(payload.model_dump(mode="json"))
@@ -30,14 +34,14 @@ def create_provider(
 
 
 @router.get("", response_model=list[ProviderResponse])
-def list_providers(repository: ProviderRepository = Depends(get_repository)):
+def list_providers(repository: Repository):
     return repository.list()
 
 
 @router.get("/{provider_id}", response_model=ProviderResponse)
 def get_provider(
     provider_id: UUID,
-    repository: ProviderRepository = Depends(get_repository),
+    repository: Repository,
 ):
     provider = repository.get(str(provider_id))
     if provider is None:
@@ -49,7 +53,7 @@ def get_provider(
 def update_provider(
     provider_id: UUID,
     payload: ProviderUpdate,
-    repository: ProviderRepository = Depends(get_repository),
+    repository: Repository,
 ):
     try:
         provider = repository.update(
@@ -65,7 +69,7 @@ def update_provider(
 @router.delete("/{provider_id}", status_code=204, response_class=Response)
 def delete_provider(
     provider_id: UUID,
-    repository: ProviderRepository = Depends(get_repository),
+    repository: Repository,
 ):
     try:
         deleted = repository.delete(str(provider_id))

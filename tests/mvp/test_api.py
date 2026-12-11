@@ -3,8 +3,9 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from ginus.api.app import create_app
 from starlette.websockets import WebSocketDisconnect
+
+from ginus.api.app import create_app
 
 ORIGIN = "http://127.0.0.1:1420"
 PORT = 18765
@@ -44,37 +45,41 @@ def test_health_and_origin(client):
 def test_debug_message(client, caplog):
     message_id = str(uuid4())
     request_id = str(uuid4())
-    with caplog.at_level(logging.INFO, logger="ginus"):
-        with client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
-            assert ws.receive_json()["type"] == "ready"
-            ws.send_json(
-                {
-                    "type": "debug.send",
-                    "request_id": request_id,
-                    "payload": {"message_id": message_id, "text": "你好 Ginus"},
-                }
-            )
-            assert ws.receive_json() == {
-                "type": "ack",
+    with (
+        caplog.at_level(logging.INFO, logger="ginus"),
+        client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws,
+    ):
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json(
+            {
+                "type": "debug.send",
                 "request_id": request_id,
-                "command": "debug.send",
-                "payload": {
-                    "message_id": message_id,
-                    "text": "server received：你好 Ginus",
-                },
+                "payload": {"message_id": message_id, "text": "你好 Ginus"},
             }
+        )
+        assert ws.receive_json() == {
+            "type": "ack",
+            "request_id": request_id,
+            "command": "debug.send",
+            "payload": {
+                "message_id": message_id,
+                "text": "server received：你好 Ginus",
+            },
+        }
     assert message_id in caplog.text
     assert "你好 Ginus" in caplog.text
 
 
 def test_ws_origin_rejected(client):
-    with pytest.raises(WebSocketDisconnect) as error:
-        with client.websocket_connect(
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        client.websocket_connect(
             "/v1/ws",
             headers={
                 **WS_HEADERS,
                 "origin": "https://untrusted.example",
             },
-        ):
-            pass
+        ),
+    ):
+        pass
     assert error.value.code == 1008

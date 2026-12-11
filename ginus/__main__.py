@@ -63,7 +63,7 @@ def main():
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     try:
         asyncio.run(run(args))
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - report startup failures to the host
         print(json.dumps({"type": "error", "message": str(error)}), flush=True)
         raise SystemExit(1)
 

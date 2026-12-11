@@ -5,7 +5,6 @@ import pytest
 
 from ginus.api.app import PUBLIC_PATHS, create_app
 
-
 TOKEN = "test-sidecar-token"
 ORIGIN = "http://127.0.0.1:1420"
 
