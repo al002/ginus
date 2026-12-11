@@ -68,6 +68,13 @@ class ProviderRepository:
             ).fetchone()
             return dict(row) if row is not None else None
 
+    def get_by_name(self, name: str) -> dict | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM providers WHERE name = ?", (name,)
+            ).fetchone()
+            return dict(row) if row is not None else None
+
     def update(self, provider_id: str, changes: dict) -> dict | None:
         with self._connect() as connection:
             fields = [
@@ -78,7 +85,7 @@ class ProviderRepository:
             assignments = ", ".join(f"{field} = ?" for field in fields)
             try:
                 row = connection.execute(
-                    f"""UPDATE providers SET {assignments},
+                    f"""UPDATE providers SET {assignments + ", " if assignments else ""}
                         updated_at = ?
                         WHERE provider_id = ? RETURNING *""",
                     [changes[field] for field in fields]
@@ -89,6 +96,23 @@ class ProviderRepository:
                     raise ProviderConflict("provider_name_conflict") from error
                 raise
             return dict(row) if row is not None else None
+
+    def prepare_delete(self, provider_id: str) -> dict | None:
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM providers WHERE provider_id = ?", (provider_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            if connection.execute(
+                "SELECT 1 FROM sessions WHERE provider_id = ? LIMIT 1", (provider_id,)
+            ).fetchone():
+                raise ProviderConflict("provider_in_use")
+            connection.execute(
+                "UPDATE providers SET enabled = 0 WHERE provider_id = ?", (provider_id,)
+            )
+            return dict(row)
 
     def delete(self, provider_id: str) -> bool:
         with self._connect() as connection:

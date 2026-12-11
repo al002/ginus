@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     HttpUrl,
+    SecretStr,
     StringConstraints,
     field_validator,
     model_validator,
@@ -14,13 +15,26 @@ from pydantic import (
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+class ConfigPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Whitespace can be part of a directory name on POSIX. Do not silently
+    # strip it and save a different path; native path validation handles it.
+    workspace_root: Annotated[str, StringConstraints(min_length=1)]
+
+
+class ConfigResponse(BaseModel):
+    workspace_root: str
+
+
 class ProviderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: NonEmptyString
     base_url: HttpUrl
     model: NonEmptyString
-    enabled: bool = False
+    enabled: bool = True
+    api_key: SecretStr | None = None
 
 
 class ProviderUpdate(BaseModel):
@@ -30,8 +44,9 @@ class ProviderUpdate(BaseModel):
     base_url: HttpUrl | None = None
     model: NonEmptyString | None = None
     enabled: bool | None = None
+    api_key: SecretStr | None = None
 
-    @field_validator("name", "base_url", "model", "enabled", mode="before")
+    @field_validator("name", "base_url", "model", "enabled", "api_key", mode="before")
     @classmethod
     def reject_null(cls, value):
         if value is None:

@@ -1,4 +1,7 @@
+import json
+import os
 import sqlite3
+import stat
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,9 +22,51 @@ PAYLOAD = {
 }
 
 
+def test_provider_credentials(client, app, tmp_path):
+    secret = "test-secret-first"
+    replacement = "test-secret-replacement"
+    response = client.post("/v1/providers", json={**PAYLOAD, "api_key": secret})
+    assert response.status_code == 201
+    assert secret not in response.text
+    path = response.headers["Location"]
+    credentials = tmp_path / "credentials.json"
+    assert json.loads(credentials.read_text())["providers"] == {"openai": secret}
+    if os.name != "nt":
+        assert stat.S_IMODE(credentials.stat().st_mode) == 0o600
+        assert (
+            stat.S_IMODE((tmp_path / "credentials.json.lock").stat().st_mode) == 0o600
+        )
+
+    response = client.patch(path, json={"api_key": replacement})
+    assert response.status_code == 200
+    assert replacement not in response.text
+    assert json.loads(credentials.read_text())["providers"] == {"openai": replacement}
+    response = client.patch(path, json={"name": "renamed", "api_key": secret})
+    assert response.status_code == 200
+    assert json.loads(credentials.read_text())["providers"] == {"renamed": secret}
+    assert secret.encode() not in app.state.app_db_path.read_bytes()
+    assert replacement.encode() not in app.state.app_db_path.read_bytes()
+
+
+def test_credentials_validation_redacts_input(client):
+    response = client.post("/v1/providers", json={**PAYLOAD, "api_key": ["secret"]})
+    assert response.status_code == 422
+    assert "secret" not in response.text
+
+
+def test_corrupt_credentials_do_not_create_provider(client, tmp_path):
+    (tmp_path / "credentials.json").write_text("invalid")
+    (tmp_path / "credentials.json").chmod(0o600)
+    response = client.post("/v1/providers", json={**PAYLOAD, "api_key": "secret"})
+    assert response.status_code == 503
+    assert response.json() == {"detail": "credential_store_corrupt"}
+    assert client.get("/v1/providers").json() == []
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("GINUS_API_TOKEN", "test-sidecar-token")
+    monkeypatch.setenv("GINUS_CREDENTIALS_FILE", str(tmp_path / "credentials.json"))
     return create_app(tmp_path, PORT)
 
 
@@ -45,12 +90,12 @@ def test_crud_and_restart(app):
         assert response.status_code == 201
         created = response.json()
         UUID(created["provider_id"])
-        path = f"/v1/providers/{created['provider_id']}"
+        path = f"/v1/providers/{created['name']}"
         assert response.headers["Location"] == BASE_URL + path
         assert created == {
             **PAYLOAD,
             "provider_id": created["provider_id"],
-            "enabled": False,
+            "enabled": True,
             "created_at": created["created_at"],
             "updated_at": created["updated_at"],
         }
@@ -81,7 +126,7 @@ def test_missing_provider(client, method):
     assert response.status_code == 404
     assert response.json() == {"detail": "provider_not_found"}
     assert (
-        getattr(client, method)("/v1/providers/invalid", **arguments).status_code == 422
+        getattr(client, method)("/v1/providers/invalid", **arguments).status_code == 404
     )
 
 
@@ -94,7 +139,6 @@ def test_missing_provider(client, method):
         {"base_url": "ftp://localhost"},
         {"base_url": "not a URL"},
         {"name": None},
-        {"api_key": "key-must-not-be-stored"},
         {"credential_state": "configured"},
         {"credential_ref": "credential://untrusted"},
         {"provider_id": str(uuid4())},
@@ -120,17 +164,17 @@ def test_create_validation(client, changes):
     ],
 )
 def test_patch_validation(client, provider, changes):
-    path = f"/v1/providers/{provider['provider_id']}"
+    path = f"/v1/providers/{provider['name']}"
     assert client.patch(path, json=changes).status_code == 422
     assert client.get(path).json() == provider
 
 
 def test_enabled_configuration(client):
-    response = client.post("/v1/providers", json={**PAYLOAD, "enabled": True})
+    response = client.post("/v1/providers", json={**PAYLOAD, "enabled": False})
     assert response.status_code == 201
     provider = response.json()
-    assert provider["enabled"] is True
-    path = f"/v1/providers/{provider['provider_id']}"
+    assert provider["enabled"] is False
+    path = f"/v1/providers/{provider['name']}"
     for enabled in (False, True):
         response = client.patch(path, json={"enabled": enabled})
         assert response.status_code == 200
@@ -154,7 +198,7 @@ def test_update_name_conflict_rolls_back(client, provider):
     response = client.post("/v1/providers", json={**PAYLOAD, "name": "ollama"})
     assert response.status_code == 201
     other = response.json()
-    path = f"/v1/providers/{other['provider_id']}"
+    path = f"/v1/providers/{other['name']}"
     response = client.patch(
         path, json={"name": "  openai  ", "model": "changed", "enabled": True}
     )
@@ -163,7 +207,7 @@ def test_update_name_conflict_rolls_back(client, provider):
     assert client.get(path).json() == other
     response = client.patch(path, json={"name": "ollama"})
     assert response.status_code == 200
-    assert client.get(f"/v1/providers/{provider['provider_id']}").json() == provider
+    assert client.get(f"/v1/providers/{provider['name']}").json() == provider
 
 
 def test_delete_referenced_provider(client, provider, tmp_path):
@@ -190,7 +234,7 @@ def test_delete_referenced_provider(client, provider, tmp_path):
                 provider["created_at"],
             ),
         )
-    path = f"/v1/providers/{provider['provider_id']}"
+    path = f"/v1/providers/{provider['name']}"
     response = client.delete(path)
     assert response.status_code == 409
     assert response.json() == {"detail": "provider_in_use"}

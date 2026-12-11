@@ -10,6 +10,7 @@ from typing import Literal, TypedDict
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -18,7 +19,9 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
+from ginus.api.routes.configuration import router as configuration_router
 from ginus.api.routes.providers import router as providers_router
+from ginus.configuration import config_path
 
 logger = logging.getLogger("ginus")
 PROTOCOL_VERSION = 1
@@ -51,6 +54,7 @@ def create_app(app_data: Path, port: int) -> FastAPI:
     if not api_token:
         raise RuntimeError("GINUS_API_TOKEN is required")
     expected_token = api_token.encode("utf-8")
+    user_config_path = config_path()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -123,9 +127,21 @@ def create_app(app_data: Path, port: int) -> FastAPI:
             raise HTTPException(status_code=403, detail="origin_not_allowed")
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, error: RequestValidationError):
+        # Validation errors can otherwise echo a submitted API key in the response.
+        errors = [
+            {k: v for k, v in item.items() if k not in {"input", "ctx"}}
+            for item in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
+
     app.state.ready = False
     app.state.app_db_path = app_data / "data" / "app.sqlite3"
+    app.state.config_path = user_config_path
     app.include_router(providers_router, dependencies=[Depends(authorize)])
+    app.include_router(configuration_router, dependencies=[Depends(authorize)])
 
     @app.middleware("http")
     async def require_sidecar_token(request: Request, call_next):
