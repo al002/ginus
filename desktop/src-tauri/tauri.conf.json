@@ -12,9 +12,10 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Ginus",
-        "width": 900,
-        "height": 680,
+        "width": 1200,
+        "height": 820,
         "resizable": true,
         "fullscreen": false
       }

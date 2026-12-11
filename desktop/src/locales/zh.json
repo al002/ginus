@@ -1,0 +1,160 @@
+{
+  "layout": {
+    "sessions": "会话",
+    "settings": "设置",
+    "workspace": "工作区",
+    "collapseSidebar": "收起侧栏",
+    "pinSidebar": "固定侧栏",
+    "newChat": "新建对话",
+    "rename": "重命名",
+    "delete": "删除",
+    "sessionActions": "{{title}}的操作",
+    "skipToContent": "跳转到工作区",
+    "navigation": "工作区导航",
+    "desktop": "桌面版",
+    "search": "搜索会话",
+    "recent": "最近会话",
+    "personalWorkspace": "个人工作空间",
+    "localWorkspace": "存于此设备",
+    "openSidebar": "展开侧栏",
+    "conversation": "对话",
+    "localSession": "本地会话 · 尚未连接",
+    "version": "Ginus 0.1.0",
+    "newSession": "新建会话",
+    "allSessions": "全部会话",
+    "noSessions": "还没有会话。",
+    "noSessionsHint": "开始对话后，就能在这里找到它。"
+  },
+  "sessions": {
+    "description": "回到上次停下的地方，继续向前。",
+    "searchPlaceholder": "搜索会话…",
+    "saved": "对话",
+    "draft": "草稿",
+    "noResults": "没有找到匹配的会话",
+    "noResultsHint": "试试其他关键词，或缩短搜索内容。",
+    "empty": "为下一个想法，留一点空间",
+    "emptyHint": "开始一段对话，就能在这里找到它。"
+  },
+  "common": {
+    "close": "关闭",
+    "done": "完成"
+  },
+  "splash": {
+    "starting": "正在启动 Ginus",
+    "tagline": "让想法，多一种可能。",
+    "caption": "你的个人 AI 工作空间"
+  },
+  "welcome": {
+    "eyebrow": "你的个人智能助手",
+    "title": "今天，想做点什么？",
+    "description": "一起思考、创造，把想法变成行动。从一个灵感或问题开始。",
+    "starters": "不妨从这里开始"
+  },
+  "composer": {
+    "label": "输入消息",
+    "placeholder": "问一个问题，或分享你的想法…",
+    "followUp": "补充你的想法…",
+    "mode": "模式",
+    "selectModel": "选择模型",
+    "send": "发送消息",
+    "hint": "Enter 发送 · Shift + Enter 换行",
+    "manageModels": "管理模型"
+  },
+  "modes": {
+    "agent": "Agent",
+    "ask": "问答",
+    "plan": "规划"
+  },
+  "starters": {
+    "research": {
+      "title": "探索一个主题",
+      "description": "梳理信息，发现关键线索",
+      "prompt": "帮我深入调研一个主题。先询问我想探索的方向，再比较关键观点和信息来源。"
+    },
+    "build": {
+      "title": "做点新东西",
+      "description": "从一个想法到第一个版本",
+      "prompt": "帮我把一个想法变成可用的原型。开始前先了解我的目标和限制条件。"
+    },
+    "write": {
+      "title": "找到合适的表达",
+      "description": "起草、润色，让文字更像你",
+      "prompt": "帮我写一篇清晰、有想法的文章。先询问读者、主题以及我希望的语气。"
+    },
+    "plan": {
+      "title": "制定一个计划",
+      "description": "把大目标拆成可执行的小步",
+      "prompt": "帮我制定一份可执行的项目计划。先了解我的目标、时间安排和可用资源。"
+    }
+  },
+  "context": {
+    "addFiles": "添加文件",
+    "remove": "移除 {{name}}"
+  },
+  "conversation": {
+    "youInitial": "你",
+    "you": "你",
+    "notConnected": "消息已添加到本次会话",
+    "connectHint": "尚未启动执行。你可以继续补充内容，或在模型设置中调整配置。",
+    "executionPending": "尚未接入 Agent 执行。"
+  },
+  "settings": {
+    "title": "设置",
+    "personalize": "按你的习惯来",
+    "appearance": "外观",
+    "appearanceHint": "选择你喜欢的 Ginus 外观。",
+    "system": "跟随系统",
+    "light": "浅色",
+    "dark": "深色",
+    "language": "语言",
+    "languageHint": "选择界面的显示语言。",
+    "skipToContent": "跳转到设置内容",
+    "navigation": "设置导航",
+    "backToApp": "返回工作区",
+    "general": "通用",
+    "models": "模型",
+    "generalHint": "让工作区更符合你的使用习惯。",
+    "textSize": "文字大小",
+    "textSizeHint": "调整整个应用的文字显示大小。",
+    "small": "较小",
+    "standard": "标准",
+    "large": "较大",
+    "preview": "效果预览",
+    "previewTitle": "给你的想法，留一点空间。",
+    "previewBody": "工作区中的文字将按此大小显示。"
+  },
+  "providers": {
+    "description": "选择一个服务商，配置连接信息和可用模型。",
+    "modelCount_one": "{{count}} 个模型",
+    "modelCount_other": "{{count}} 个模型",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "allProviders": "全部服务商",
+    "configureHint": "管理连接信息与模型名称。",
+    "connection": "连接设置",
+    "enableProvider": "启用服务商",
+    "enableHint": "在模型选择器中显示已启用的模型。",
+    "baseUrlHint": "填写服务商提供的 API 基础地址。",
+    "invalidUrl": "请输入有效的 HTTP 或 HTTPS 地址，不要在地址中包含账户或密码。",
+    "optional": "可选",
+    "keyPlaceholder": "输入 API Key",
+    "showKey": "显示 API Key",
+    "hideKey": "隐藏 API Key",
+    "keyHint": "密钥仅在本次打开应用期间保留。",
+    "modelNames": "模型",
+    "modelsHint": "填写准确的模型 ID。可跨服务商选择一个默认模型，也可禁用不使用的模型。",
+    "default": "默认",
+    "setDefault": "将 {{name}} 设为默认模型",
+    "enableModel": "启用 {{name}}",
+    "removeModel": "移除 {{name}}",
+    "noModels": "还没有模型，请在下方添加模型 ID。",
+    "enableForDefault": "启用此服务商后，即可将其中的模型设为默认。",
+    "removed": "已移除 {{name}}",
+    "undo": "撤销",
+    "addModel": "添加模型",
+    "modelPlaceholder": "例如 your-model-id",
+    "add": "添加",
+    "nameRequired": "请输入模型 ID。",
+    "duplicateModel": "此服务商中已存在相同的模型 ID。"
+  }
+}

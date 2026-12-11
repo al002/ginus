@@ -1,0 +1,160 @@
+{
+  "layout": {
+    "sessions": "Sessions",
+    "settings": "Settings",
+    "workspace": "Workspace",
+    "collapseSidebar": "Collapse sidebar",
+    "pinSidebar": "Pin sidebar",
+    "newChat": "New chat",
+    "rename": "Rename",
+    "delete": "Delete",
+    "sessionActions": "Actions for {{title}}",
+    "skipToContent": "Skip to workspace",
+    "navigation": "Workspace navigation",
+    "desktop": "Desktop",
+    "search": "Search sessions",
+    "recent": "Recent sessions",
+    "personalWorkspace": "Personal workspace",
+    "localWorkspace": "On this device",
+    "openSidebar": "Open sidebar",
+    "conversation": "Conversation",
+    "localSession": "Local session · not connected",
+    "version": "Ginus 0.1.0",
+    "newSession": "New session",
+    "allSessions": "All sessions",
+    "noSessions": "No sessions yet.",
+    "noSessionsHint": "Your conversations will appear here."
+  },
+  "sessions": {
+    "description": "Pick up where you left off.",
+    "searchPlaceholder": "Search sessions…",
+    "saved": "Conversation",
+    "draft": "Draft",
+    "noResults": "No matching sessions",
+    "noResultsHint": "Try a different word or a shorter search.",
+    "empty": "Room for your next idea",
+    "emptyHint": "Start a conversation and come back to it here."
+  },
+  "common": {
+    "close": "Close",
+    "done": "Done"
+  },
+  "splash": {
+    "starting": "Starting Ginus",
+    "tagline": "A little more possibility.",
+    "caption": "Your personal AI workspace"
+  },
+  "welcome": {
+    "eyebrow": "Your personal agent",
+    "title": "What would you like to do?",
+    "description": "A space to think, build, and get things done. Start with an idea or a question.",
+    "starters": "A few places to start"
+  },
+  "composer": {
+    "label": "Write a message",
+    "placeholder": "Ask anything, or share an idea…",
+    "followUp": "Add a follow-up…",
+    "mode": "Mode",
+    "selectModel": "Select model",
+    "send": "Send message",
+    "hint": "Enter to send · Shift + Enter for a new line",
+    "manageModels": "Manage models"
+  },
+  "modes": {
+    "agent": "Agent",
+    "ask": "Ask",
+    "plan": "Plan"
+  },
+  "starters": {
+    "research": {
+      "title": "Explore a topic",
+      "description": "Find clarity in the details",
+      "prompt": "Help me research a topic. First, ask me what I want to explore, then compare the key ideas and sources."
+    },
+    "build": {
+      "title": "Build something",
+      "description": "From an idea to a first version",
+      "prompt": "Help me turn an idea into a working prototype. Ask about my goal and constraints before we begin."
+    },
+    "write": {
+      "title": "Find the right words",
+      "description": "Write, refine, and make it yours",
+      "prompt": "Help me draft a clear, thoughtful piece of writing. Ask about the audience, topic, and tone first."
+    },
+    "plan": {
+      "title": "Make a plan",
+      "description": "Break a big goal into small steps",
+      "prompt": "Help me create an actionable project plan. Ask about my goal, timeline, and resources first."
+    }
+  },
+  "context": {
+    "addFiles": "Add files",
+    "remove": "Remove {{name}}"
+  },
+  "conversation": {
+    "youInitial": "Y",
+    "you": "You",
+    "notConnected": "Message added to this session",
+    "connectHint": "Execution has not started. You can add more details or adjust your model settings.",
+    "executionPending": "Agent execution is not connected yet."
+  },
+  "settings": {
+    "title": "Settings",
+    "personalize": "Make it yours",
+    "appearance": "Appearance",
+    "appearanceHint": "Choose how Ginus looks.",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "language": "Language",
+    "languageHint": "Your preferred interface language.",
+    "skipToContent": "Skip to settings content",
+    "navigation": "Settings navigation",
+    "backToApp": "Back to workspace",
+    "general": "General",
+    "models": "Models",
+    "generalHint": "Set up your workspace to feel like yours.",
+    "textSize": "Text size",
+    "textSizeHint": "Adjust text throughout the app.",
+    "small": "Small",
+    "standard": "Standard",
+    "large": "Large",
+    "preview": "Preview",
+    "previewTitle": "Make room for your ideas.",
+    "previewBody": "This is how text will look across your workspace."
+  },
+  "providers": {
+    "description": "Choose a provider to configure its connection and models.",
+    "modelCount_one": "{{count}} model",
+    "modelCount_other": "{{count}} models",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "allProviders": "All providers",
+    "configureHint": "Connection details and available model names.",
+    "connection": "Connection",
+    "enableProvider": "Enable provider",
+    "enableHint": "Include its enabled models in the model picker.",
+    "baseUrlHint": "Use the API base address supplied by your provider.",
+    "invalidUrl": "Enter a valid HTTP or HTTPS address without embedded credentials.",
+    "optional": "Optional",
+    "keyPlaceholder": "Enter API key",
+    "showKey": "Show API key",
+    "hideKey": "Hide API key",
+    "keyHint": "Your key is kept only while this app session is open.",
+    "modelNames": "Models",
+    "modelsHint": "Add exact model IDs. Choose one default across all providers, or disable models you do not use.",
+    "default": "Default",
+    "setDefault": "Use {{name}} as the default model",
+    "enableModel": "Enable {{name}}",
+    "removeModel": "Remove {{name}}",
+    "noModels": "No models yet. Add a model ID below.",
+    "enableForDefault": "Enable this provider to select one of its models as the default.",
+    "removed": "Removed {{name}}",
+    "undo": "Undo",
+    "addModel": "Add a model",
+    "modelPlaceholder": "e.g. your-model-id",
+    "add": "Add",
+    "nameRequired": "Enter a model ID.",
+    "duplicateModel": "This model ID already exists in this provider."
+  }
+}

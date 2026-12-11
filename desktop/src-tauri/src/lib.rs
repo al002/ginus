@@ -19,8 +19,7 @@ fn launch_token() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
-fn start_backend(app_data: &Path) -> Result<Backend, String> {
-    let api_token = launch_token();
+fn start_backend(app_data: &Path, api_token: &str) -> Result<Backend, String> {
     std::fs::create_dir_all(app_data).map_err(|e| e.to_string())?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -34,7 +33,7 @@ fn start_backend(app_data: &Path) -> Result<Backend, String> {
     };
     let mut child = Command::new(python)
         .current_dir(root)
-        .env("GINUS_API_TOKEN", &api_token)
+        .env("GINUS_API_TOKEN", api_token)
         .arg("-m")
         .arg("ginus")
         .arg("--app-data")
@@ -82,12 +81,17 @@ pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
             let start_python = !std::env::args().any(|arg| arg == "--no-backend");
+            let api_token = if start_python {
+                Some(launch_token())
+            } else {
+                std::env::var("GINUS_API_TOKEN").ok().filter(|token| !token.is_empty())
+            };
             let backend = if start_python {
                 let result = app
                     .path()
                     .app_data_dir()
                     .map_err(|e| e.to_string())
-                    .and_then(|path| start_backend(&path));
+                    .and_then(|path| start_backend(&path, api_token.as_deref().unwrap()));
                 match result {
                     Ok(backend) => Some(backend),
                     Err(error) => {
@@ -100,6 +104,17 @@ pub fn run() {
                 None
             };
             app.manage(BackendState(Mutex::new(backend)));
+            let bootstrap = format!(
+                "if (window.top === window && (window.location.href.startsWith('tauri://localhost/') || window.location.origin === 'http://tauri.localhost' || window.location.origin === 'https://tauri.localhost' || ({} && window.location.origin === 'http://127.0.0.1:1420'))) {{ window.__GINUS_API_TOKEN__ = {}; window.__GINUS_WS__ = {}; window.__GINUS_HTTP__ = {}; }}",
+                cfg!(debug_assertions),
+                serde_json::to_string(&api_token)?,
+                serde_json::to_string("ws://127.0.0.1:8765/v1/ws")?,
+                serde_json::to_string("http://127.0.0.1:8765")?,
+            );
+            let window_config = app.config().app.windows.first().ok_or("Missing window configuration")?;
+            tauri::WebviewWindowBuilder::from_config(app, window_config)?
+                .initialization_script(bootstrap)
+                .build()?;
             Ok(())
         })
         .build(tauri::generate_context!())
