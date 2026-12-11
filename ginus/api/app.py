@@ -6,21 +6,21 @@ import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, TypedDict
-from uuid import UUID, uuid4
+from typing import TypedDict
+from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import JSONResponse
-from starlette.websockets import WebSocketDisconnect
 
 from ginus.api.routes.configuration import router as configuration_router
 from ginus.api.routes.providers import router as providers_router
+from ginus.api.routes.sessions import router as sessions_router
+from ginus.api.websocket import create_websocket_router
 from ginus.configuration import config_path
 
 logger = logging.getLogger("ginus")
@@ -38,21 +38,12 @@ class ProbeState(TypedDict):
     value: str
 
 
-class DebugMessage(BaseModel):
-    message_id: UUID
-    text: str = Field(min_length=1, max_length=4000)
-
-
-class DebugCommand(BaseModel):
-    type: Literal["debug.send"]
-    request_id: UUID
-    payload: DebugMessage
-
-
 def create_app(app_data: Path, port: int) -> FastAPI:
     api_token = os.environ.get("GINUS_API_TOKEN")
     if not api_token:
         raise RuntimeError("GINUS_API_TOKEN is required")
+    if not re.fullmatch(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+", api_token):
+        raise RuntimeError("GINUS_API_TOKEN must contain only WebSocket token characters")
     expected_token = api_token.encode("utf-8")
     user_config_path = config_path()
 
@@ -142,6 +133,7 @@ def create_app(app_data: Path, port: int) -> FastAPI:
     app.state.config_path = user_config_path
     app.include_router(providers_router, dependencies=[Depends(authorize)])
     app.include_router(configuration_router, dependencies=[Depends(authorize)])
+    app.include_router(sessions_router, dependencies=[Depends(authorize)])
 
     @app.middleware("http")
     async def require_sidecar_token(request: Request, call_next):
@@ -168,63 +160,6 @@ def create_app(app_data: Path, port: int) -> FastAPI:
     async def health():
         return {"ready": app.state.ready, "protocol_version": PROTOCOL_VERSION}
 
-    server_id = str(uuid4())
-
-    @app.websocket("/v1/ws")
-    async def websocket_endpoint(websocket: WebSocket):
-        if websocket.headers.get(
-            "host"
-        ) != f"127.0.0.1:{port}" or not ALLOWED_ORIGIN_RE.fullmatch(
-            websocket.headers.get("origin") or ""
-        ):
-            await websocket.close(code=1008)
-            return
-        await websocket.accept()
-        await websocket.send_json(
-            {
-                "type": "ready",
-                "protocol_version": PROTOCOL_VERSION,
-                "server_id": server_id,
-            }
-        )
-        try:
-            while True:
-                raw = await websocket.receive_json()
-                try:
-                    command = DebugCommand.model_validate(raw)
-                except ValidationError:
-                    await websocket.send_json(
-                        {
-                            "type": "error",
-                            "request_id": raw.get("request_id")
-                            if isinstance(raw, dict)
-                            else None,
-                            "error": {
-                                "code": "invalid_command",
-                                "message": "Invalid debug command",
-                                "retryable": False,
-                            },
-                        }
-                    )
-                    continue
-                body = command.payload
-                logger.info("[message] id=%s text=%r", body.message_id, body.text)
-                await websocket.send_json(
-                    {
-                        "type": "ack",
-                        "request_id": str(command.request_id),
-                        "command": command.type,
-                        "payload": {
-                            "message_id": str(body.message_id),
-                            "text": f"server received：{body.text}",
-                        },
-                    }
-                )
-        except TimeoutError:
-            await websocket.close(code=4401)
-        except WebSocketDisconnect:
-            pass
-        except ValueError:
-            await websocket.close(code=1003)
+    app.include_router(create_websocket_router(port, ALLOWED_ORIGIN_RE, expected_token))
 
     return app

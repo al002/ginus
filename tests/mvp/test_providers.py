@@ -18,7 +18,10 @@ HEADERS = {
 PAYLOAD = {
     "name": "openai",
     "base_url": "https://openrouter.ai/api/v1",
-    "model": "gpt-5.4-nano",
+    "models": [
+        {"name": "gpt-5.4-nano", "enabled": True},
+        {"name": "gpt-4.1-mini", "enabled": False},
+    ],
 }
 
 
@@ -101,14 +104,23 @@ def test_crud_and_restart(app):
         }
         assert client.get(path).json() == created
         assert client.get("/v1/providers").json() == [created]
-        response = client.patch(path, json={"name": "  Renamed  ", "model": "other"})
+        response = client.patch(
+            path,
+            json={
+                "name": "  Renamed  ",
+                "models": [{"name": "other", "enabled": True}],
+                "api_key": "test-renamed-key",
+            },
+        )
         assert response.status_code == 200
         updated = response.json()
         assert updated["name"] == "Renamed"
-        assert updated["model"] == "other"
+        assert updated["models"] == [{"name": "other", "enabled": True}]
         assert updated["created_at"] == created["created_at"]
         assert updated["updated_at"] >= created["updated_at"]
         assert updated["base_url"] == created["base_url"]
+        assert client.get(path).status_code == 404
+        path = f"/v1/providers/{updated['name']}"
 
     with TestClient(app, base_url=BASE_URL, headers=HEADERS) as client:
         assert client.get(path).json() == updated
@@ -135,7 +147,19 @@ def test_missing_provider(client, method):
     [
         {"name": "   "},
         {"adapter": "openai_compatible"},
-        {"model": ""},
+        {"models": [{"name": ""}]},
+        {"models": [{"name": " "}]},
+        {"models": [{"name": "same"}, {"name": " same "}]},
+        {"models": [{"name": "model", "enabled": None}]},
+        {"models": [{"name": "model", "enabled": "invalid"}]},
+        {"models": [{"name": "model", "unknown": True}]},
+        {"models": [{"enabled": True}]},
+        {"models": ["legacy"]},
+        {"models": "model"},
+        {"models": [1]},
+        {"models": [None]},
+        {"models": None},
+        {"model": "legacy"},
         {"base_url": "ftp://localhost"},
         {"base_url": "not a URL"},
         {"name": None},
@@ -155,7 +179,19 @@ def test_create_validation(client, changes):
     [
         {},
         {"name": " "},
-        {"model": None},
+        {"models": None},
+        {"models": [{"name": ""}]},
+        {"models": [{"name": " "}]},
+        {"models": [{"name": "same"}, {"name": " same "}]},
+        {"models": [{"name": "model", "enabled": None}]},
+        {"models": [{"name": "model", "enabled": "invalid"}]},
+        {"models": [{"name": "model", "unknown": True}]},
+        {"models": [{"enabled": True}]},
+        {"models": ["legacy"]},
+        {"models": "model"},
+        {"models": [1]},
+        {"models": [None]},
+        {"model": "legacy"},
         {"enabled": None},
         {"base_url": None},
         {"base_url": "file:///tmp/test"},
@@ -184,6 +220,60 @@ def test_enabled_configuration(client):
     assert client.delete(path).status_code == 404
 
 
+@pytest.mark.parametrize("model_fields", [{}, {"models": []}])
+def test_create_without_models(client, model_fields):
+    response = client.post(
+        "/v1/providers",
+        json={
+            "name": "empty",
+            "base_url": PAYLOAD["base_url"],
+            **model_fields,
+        },
+    )
+    assert response.status_code == 201
+    assert response.json()["models"] == []
+    assert client.get(response.headers["Location"]).json() == response.json()
+
+
+def test_models_normalization_and_individual_enabled_state(client, app):
+    response = client.post(
+        "/v1/providers",
+        json={
+            **PAYLOAD,
+            "models": [{"name": " first "}, {"name": "second", "enabled": False}],
+        },
+    )
+    assert response.status_code == 201
+    path = response.headers["Location"]
+    models = [
+        {"name": "first", "enabled": True},
+        {"name": "second", "enabled": False},
+    ]
+    assert response.json()["models"] == models
+    assert client.patch(path, json={"enabled": False}).json()["models"] == models
+
+    models[0]["enabled"] = False
+    models[1]["enabled"] = True
+    response = client.patch(path, json={"models": models})
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert response.json()["models"] == models
+    assert client.get(path).json()["models"] == models
+    assert client.get("/v1/providers").json()[0]["models"] == models
+
+    response = client.patch(path, json={"models": [{"name": " third "}]})
+    assert response.status_code == 200
+    assert response.json()["models"] == [{"name": "third", "enabled": True}]
+    with sqlite3.connect(app.state.app_db_path) as connection:
+        stored = connection.execute("SELECT models FROM providers").fetchone()[0]
+    assert json.loads(stored) == [{"name": "third", "enabled": True}]
+
+    response = client.patch(path, json={"models": []})
+    assert response.status_code == 200
+    assert response.json()["models"] == []
+    assert client.get(path).json()["models"] == []
+
+
 def test_create_name_conflict(client, provider):
     response = client.post("/v1/providers", json={**PAYLOAD, "name": "  openai  "})
     assert response.status_code == 409
@@ -200,7 +290,12 @@ def test_update_name_conflict_rolls_back(client, provider):
     other = response.json()
     path = f"/v1/providers/{other['name']}"
     response = client.patch(
-        path, json={"name": "  openai  ", "model": "changed", "enabled": True}
+        path,
+        json={
+            "name": "  openai  ",
+            "models": [{"name": "changed", "enabled": True}],
+            "enabled": True,
+        },
     )
     assert response.status_code == 409
     assert response.json() == {"detail": "provider_name_conflict"}
@@ -222,14 +317,14 @@ def test_delete_referenced_provider(client, provider, tmp_path):
         )
         connection.execute(
             """INSERT INTO sessions (
-                session_id, workspace_id, provider_id, title, messages_relpath,
+                session_id, workspace_id, provider_id, model, title,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, 'test', ?, ?, ?)""",
+            ) VALUES (?, ?, ?, ?, 'test', ?, ?)""",
             (
                 session_id,
                 workspace_id,
                 provider["provider_id"],
-                f"data/sessions/{session_id}/messages.jsonl",
+                provider["models"][0]["name"],
                 provider["created_at"],
                 provider["created_at"],
             ),

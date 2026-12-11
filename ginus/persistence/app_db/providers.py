@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -14,6 +15,12 @@ class ProviderConflict(Exception):
 class ProviderRepository:
     def __init__(self, database_path: Path):
         self.database_path = database_path
+
+    @staticmethod
+    def _deserialize(row: sqlite3.Row) -> dict:
+        provider = dict(row)
+        provider["models"] = json.loads(provider["models"])
+        return provider
 
     @contextmanager
     def _connect(self):
@@ -35,14 +42,14 @@ class ProviderRepository:
             try:
                 row = connection.execute(
                     """INSERT INTO providers (
-                        provider_id, name, base_url, model, enabled,
+                        provider_id, name, base_url, models, enabled,
                         created_at, updated_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
                     (
                         str(uuid4()),
                         values["name"],
                         values["base_url"],
-                        values["model"],
+                        json.dumps(values.get("models", []), ensure_ascii=False),
                         values["enabled"],
                         now,
                         now,
@@ -52,34 +59,34 @@ class ProviderRepository:
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                     raise ProviderConflict("provider_name_conflict") from error
                 raise
-            return dict(row)
+            return self._deserialize(row)
 
     def list(self) -> list[dict]:
         with self._connect() as connection:
             rows = connection.execute(
                 "SELECT * FROM providers ORDER BY created_at, provider_id"
             ).fetchall()
-            return [dict(row) for row in rows]
+            return [self._deserialize(row) for row in rows]
 
     def get(self, provider_id: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM providers WHERE provider_id = ?", (provider_id,)
             ).fetchone()
-            return dict(row) if row is not None else None
+            return self._deserialize(row) if row is not None else None
 
     def get_by_name(self, name: str) -> dict | None:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM providers WHERE name = ?", (name,)
             ).fetchone()
-            return dict(row) if row is not None else None
+            return self._deserialize(row) if row is not None else None
 
     def update(self, provider_id: str, changes: dict) -> dict | None:
         with self._connect() as connection:
             fields = [
                 field
-                for field in ("name", "base_url", "model", "enabled")
+                for field in ("name", "base_url", "models", "enabled")
                 if field in changes
             ]
             assignments = ", ".join(f"{field} = ?" for field in fields)
@@ -88,14 +95,19 @@ class ProviderRepository:
                     f"""UPDATE providers SET {assignments + ", " if assignments else ""}
                         updated_at = ?
                         WHERE provider_id = ? RETURNING *""",
-                    [changes[field] for field in fields]
+                    [
+                        json.dumps(changes[field], ensure_ascii=False)
+                        if field == "models"
+                        else changes[field]
+                        for field in fields
+                    ]
                     + [datetime.now(UTC).isoformat(), provider_id],
                 ).fetchone()
             except sqlite3.IntegrityError as error:
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                     raise ProviderConflict("provider_name_conflict") from error
                 raise
-            return dict(row) if row is not None else None
+            return self._deserialize(row) if row is not None else None
 
     def prepare_delete(self, provider_id: str) -> dict | None:
         with self._connect() as connection:
@@ -112,7 +124,7 @@ class ProviderRepository:
             connection.execute(
                 "UPDATE providers SET enabled = 0 WHERE provider_id = ?", (provider_id,)
             )
-            return dict(row)
+            return self._deserialize(row)
 
     def delete(self, provider_id: str) -> bool:
         with self._connect() as connection:

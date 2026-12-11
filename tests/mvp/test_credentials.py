@@ -38,7 +38,10 @@ def test_create_update_rename_delete(repository, tmp_path):
     request = SimpleNamespace(url_for=lambda *args, **kwargs: "/provider")
     response = Response()
     payload = ProviderCreate(
-        name="original", base_url="https://example.com", model="m", api_key="secret-one"
+        name="original",
+        base_url="https://example.com",
+        models=[{"name": "m"}],
+        api_key="secret-one",
     )
     provider = create_provider(payload, response, request, repository)
     assert provider["enabled"] == 1
@@ -70,7 +73,9 @@ def test_url_escaping_and_case_sensitive_names(repository):
     app = FastAPI()
     app.include_router(router)
     request = SimpleNamespace(url_for=app.url_path_for)
-    payload = ProviderCreate(name="A/B ?#", base_url="https://example.com", model="m")
+    payload = ProviderCreate(
+        name="A/B ?#", base_url="https://example.com", models=[{"name": "m"}]
+    )
     response = Response()
     create_provider(payload, response, request, repository)
     assert response.headers["location"] == "/v1/providers/A%2FB%20%3F%23"
@@ -84,7 +89,11 @@ def test_url_escaping_and_case_sensitive_names(repository):
 
 def test_duplicate_does_not_replace_credential(repository, tmp_path):
     request = SimpleNamespace(url_for=lambda *args, **kwargs: "/provider")
-    values = {"name": "one", "base_url": "https://example.com", "model": "m"}
+    values = {
+        "name": "one",
+        "base_url": "https://example.com",
+        "models": [{"name": "m"}],
+    }
     create_provider(
         ProviderCreate(**values, api_key="first"), Response(), request, repository
     )
