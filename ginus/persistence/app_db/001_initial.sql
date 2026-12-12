@@ -42,7 +42,7 @@ CREATE TABLE sessions (
 CREATE TABLE runs (
     run_id     TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
-    user_seq   INTEGER NOT NULL,
+    user_message_id TEXT NOT NULL,
     status     TEXT NOT NULL DEFAULT 'running'
         CHECK (status IN ('running','completed','failed','cancelled','interrupted')),
     error_code TEXT,
@@ -50,7 +50,7 @@ CREATE TABLE runs (
     agent_type TEXT NOT NULL CHECK (agent_type IN ('agent','ask','plan')),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    UNIQUE (session_id, user_seq)
+    UNIQUE (session_id, user_message_id)
 );
 
 CREATE INDEX runs_status ON runs(status);
