@@ -41,10 +41,17 @@ def app(monkeypatch, tmp_path):
 
 
 def test_valid_token_accepts_only_fixed_protocol_and_sends_ready(app):
+    app.state.ready = True
     sent = handshake(app, ["ginus.v1", f"auth.{TOKEN}"])
     assert sent[0] == {"type": "websocket.accept", "subprotocol": "ginus.v1", "headers": []}
     assert '"type":"ready"' in sent[1]["text"]
     assert TOKEN not in str(sent)
+
+
+def test_authenticated_connection_is_rejected_before_startup(app):
+    assert handshake(app, ["ginus.v1", f"auth.{TOKEN}"]) == [
+        {"type": "websocket.close", "code": 1013, "reason": "service_not_ready"}
+    ]
 
 
 @pytest.mark.parametrize("protocols", [

@@ -1,0 +1,39 @@
+def run_status_event(
+    session_id: str,
+    run_id: str,
+    phase: str,
+    *,
+    tool_name: str | None = None,
+    usage: dict | None = None,
+) -> dict:
+    return {
+        "type": "run.status",
+        "session_id": session_id,
+        "run_id": run_id,
+        "phase": phase,
+        "tool_name": tool_name,
+        "usage": usage,
+    }
+
+
+def message_appended_event(session_id: str, message: dict) -> dict:
+    return {"type": "message.appended", "session_id": session_id, "message": message}
+
+
+class RunEmitter:
+    """The only event outlet used by graph nodes and the service."""
+
+    def __init__(self, hub, session_id: str, run_id: str):
+        self._hub = hub
+        self._session_id = session_id
+        self._run_id = run_id
+
+    def status(
+        self, phase: str, *, tool_name: str | None = None, usage: dict | None = None
+    ) -> None:
+        self._hub.emit(
+            self._session_id,
+            run_status_event(
+                self._session_id, self._run_id, phase, tool_name=tool_name, usage=usage
+            ),
+        )

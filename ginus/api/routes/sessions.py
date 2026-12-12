@@ -46,8 +46,6 @@ def update_session(session_id: UUID, payload: SessionUpdate, repository: Reposit
 
 
 @router.delete("/{session_id}", status_code=204, response_class=Response)
-def delete_session(session_id: UUID, repository: Repository):
-    if repository.prepare_delete(str(session_id)) is None:
-        raise NotFoundError("session_not_found")
-    repository.delete(str(session_id))
+async def delete_session(session_id: UUID, request: Request):
+    await request.app.state.agent_service.delete_session(session_id)
     return Response(status_code=204)

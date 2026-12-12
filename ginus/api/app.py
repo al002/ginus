@@ -5,6 +5,7 @@ mapping, authentication middleware and the routers. Business rules belong to
 ``ginus.services`` and the HTTP routes.
 """
 
+import asyncio
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -15,14 +16,23 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
+from ginus.agent.budget import Limits
+from ginus.agent.factory import RunFactory
+from ginus.agent.graph import build_graph
 from ginus.api.routes.configuration import router as configuration_router
 from ginus.api.routes.providers import router as providers_router
 from ginus.api.routes.sessions import router as sessions_router
 from ginus.api.security import ALLOWED_ORIGIN_RE, LocalGuard, load_api_token
 from ginus.api.websocket import create_websocket_router
+from ginus.api.websocket.connection import SubscriptionHub
 from ginus.configuration import config_path
 from ginus.credentials import credentials_path
-from ginus.errors import AppError
+from ginus.errors import AppError, UnavailableError
+from ginus.persistence.app_db.runs import RunRepository
+from ginus.persistence.app_db.sessions import SessionRepository
+from ginus.persistence.app_db.workspaces import WorkspaceRepository
+from ginus.persistence.conversations import ConversationStore
+from ginus.services.agent import AgentService
 from ginus.services.sessions import SessionService
 from ginus.storage import bootstrap_database, open_checkpointer
 
@@ -41,15 +51,37 @@ def create_app(app_data: Path, port: int) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        bootstrap_database(database_path)
+        await asyncio.to_thread(bootstrap_database, database_path)
         async with open_checkpointer(data_dir / "checkpoints.sqlite3") as checkpointer:
+            limits = Limits()
+            hub = SubscriptionHub()
+            service = AgentService(
+                graph=build_graph(checkpointer),
+                saver=checkpointer,
+                hub=hub,
+                conversations=ConversationStore(data_dir),
+                runs=RunRepository(database_path),
+                sessions=SessionRepository(database_path),
+                workspaces=WorkspaceRepository(database_path),
+                factory=RunFactory(
+                    database_path=database_path,
+                    credentials_path=credentials_file,
+                    config_path=config_file,
+                    limits=limits,
+                ),
+                limits=limits,
+            )
+            await service.reconcile()
             app.state.checkpointer = checkpointer
+            app.state.agent_service = service
+            app.state.hub = hub
             app.state.ready = True
             logger.info("[server] storage ready app_data=%s", app_data)
             try:
                 yield
             finally:
                 app.state.ready = False
+                await service.shutdown()
 
     app = FastAPI(lifespan=lifespan)
     app.state.ready = False
@@ -71,9 +103,14 @@ def create_app(app_data: Path, port: int) -> FastAPI:
         ]
         return JSONResponse(status_code=422, content={"detail": errors})
 
-    app.include_router(providers_router, dependencies=[Depends(guard.require_http)])
-    app.include_router(configuration_router, dependencies=[Depends(guard.require_http)])
-    app.include_router(sessions_router, dependencies=[Depends(guard.require_http)])
+    async def require_ready(request: Request) -> None:
+        if not request.app.state.ready:
+            raise UnavailableError("service_not_ready", retryable=True)
+
+    protected = [Depends(guard.require_http), Depends(require_ready)]
+    app.include_router(providers_router, dependencies=protected)
+    app.include_router(configuration_router, dependencies=protected)
+    app.include_router(sessions_router, dependencies=protected)
 
     @app.get("/v1/health", dependencies=[Depends(guard.require_http)])
     async def health():
@@ -101,7 +138,5 @@ def create_app(app_data: Path, port: int) -> FastAPI:
         allow_headers=["Content-Type", "Authorization"],
     )
 
-    app.include_router(
-        create_websocket_router(guard, app.state.session_service)
-    )
+    app.include_router(create_websocket_router(guard, app.state.session_service))
     return app

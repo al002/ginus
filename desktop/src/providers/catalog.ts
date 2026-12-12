@@ -13,7 +13,7 @@ const catalog = [
   ['moonshot', 'Kimi', 'https://api.moonshot.cn/v1'],
   ['groq', 'Groq', 'https://api.groq.com/openai/v1'],
   ['mistral', 'Mistral', 'https://api.mistral.ai/v1'],
-  ['ollama', 'Ollama', 'http://localhost:11434/v1'],
+  ['ollama', 'Ollama', 'http://localhost:11434'],
   ['custom', 'OpenAI Compatible', ''],
 ] as const
 

@@ -18,14 +18,26 @@ from pathlib import Path
 import uvicorn
 
 from ginus.api.app import PROTOCOL_VERSION, create_app
+from ginus.api.websocket.schemas import MAX_MESSAGE_CHARS
+
+
+class SidecarServer(uvicorn.Server):
+    async def shutdown(self, sockets=None) -> None:
+        self.config.app.state.ready = False
+        await super().shutdown(sockets=sockets)
 
 
 async def run(args):
     listener = _bind_listener(args.host, args.port)
     port = listener.getsockname()[1]
     app = create_app(args.app_data, port)
-    server = uvicorn.Server(
-        uvicorn.Config(app, log_level="info", access_log=False, ws_max_size=65536)
+    server = SidecarServer(
+        uvicorn.Config(
+            app,
+            log_level="info",
+            access_log=False,
+            ws_max_size=MAX_MESSAGE_CHARS * 12 + 1024,
+        )
     )
     loop = asyncio.get_running_loop()
     threading.Thread(

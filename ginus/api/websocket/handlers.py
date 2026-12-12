@@ -4,20 +4,38 @@ import logging
 from fastapi import WebSocket
 
 from ginus.api.websocket.dispatcher import CommandDispatcher
-from ginus.api.websocket.schemas import DebugCommand, PingCommand, SessionCreateCommand
+from ginus.api.websocket.connection import ClientConnection, SubscriptionHub
+from ginus.api.websocket.schemas import (
+    DebugCommand,
+    MessageSendCommand,
+    PingCommand,
+    RunCancelCommand,
+    RunDismissCommand,
+    RunResumeCommand,
+    SessionCreateCommand,
+    SessionSubscribeCommand,
+)
 from ginus.services.sessions import SessionService
 
 logger = logging.getLogger("ginus")
 
 
-async def _send_ack(websocket: WebSocket, command: str, request_id, payload) -> None:
-    await websocket.send_json(
+async def _send_json(target, event: dict) -> None:
+    if isinstance(target, ClientConnection):
+        target.send_nowait(event)
+    else:
+        await target.send_json(event)
+
+
+async def _send_ack(target, command: str, request_id, payload) -> None:
+    await _send_json(
+        target,
         {
             "type": "ack",
             "request_id": str(request_id),
             "command": command,
             "payload": payload,
-        }
+        },
     )
 
 
@@ -39,7 +57,57 @@ async def handle_debug_message(websocket: WebSocket, command: DebugCommand) -> N
     )
 
 
-def create_command_dispatcher(session_service: SessionService) -> CommandDispatcher:
+async def handle_message_send(connection, command: MessageSendCommand, service) -> None:
+    result = await service.submit(
+        session_id=command.payload.session_id,
+        text=command.payload.text,
+    )
+    await _send_ack(connection, command.type, command.request_id, result)
+
+
+async def handle_run_cancel(connection, command: RunCancelCommand, service) -> None:
+    result = await service.cancel(
+        session_id=command.payload.session_id,
+        run_id=command.payload.run_id,
+    )
+    await _send_ack(connection, command.type, command.request_id, result)
+
+
+async def handle_run_resume(connection, command: RunResumeCommand, service) -> None:
+    result = await service.resume(
+        session_id=command.payload.session_id,
+        run_id=command.payload.run_id,
+    )
+    await _send_ack(connection, command.type, command.request_id, result)
+
+
+async def handle_run_dismiss(connection, command: RunDismissCommand, service) -> None:
+    result = await service.dismiss(
+        session_id=command.payload.session_id,
+        run_id=command.payload.run_id,
+    )
+    await _send_ack(connection, command.type, command.request_id, result)
+
+
+async def handle_session_subscribe(
+    connection: ClientConnection,
+    command: SessionSubscribeCommand,
+    service,
+    hub: SubscriptionHub,
+) -> None:
+    session_id = str(command.payload.session_id)
+    # Register before reading the snapshot so an event published in the
+    # snapshot window is delivered and can be deduplicated by its seq.
+    hub.subscribe(connection, session_id)
+    snapshot = await service.snapshot(session_id, command.payload.after_seq)
+    connection.send_nowait(snapshot)
+
+
+def create_command_dispatcher(
+    session_service: SessionService,
+    agent_service=None,
+    hub: SubscriptionHub | None = None,
+) -> CommandDispatcher:
     dispatcher = CommandDispatcher()
     dispatcher.register("ping", PingCommand, handle_ping)
     dispatcher.register("debug.send", DebugCommand, handle_debug_message)
@@ -61,6 +129,33 @@ def create_command_dispatcher(session_service: SessionService) -> CommandDispatc
         await _send_ack(websocket, command.type, command.request_id, result)
 
     dispatcher.register("session.create", SessionCreateCommand, handle_session_create)
+
+    if agent_service is not None:
+        if hub is None:
+            raise ValueError("hub is required when agent_service is configured")
+
+        async def message_send(connection, command):
+            await handle_message_send(connection, command, agent_service)
+
+        async def run_cancel(connection, command):
+            await handle_run_cancel(connection, command, agent_service)
+
+        async def run_resume(connection, command):
+            await handle_run_resume(connection, command, agent_service)
+
+        async def run_dismiss(connection, command):
+            await handle_run_dismiss(connection, command, agent_service)
+
+        async def session_subscribe(connection, command):
+            await handle_session_subscribe(connection, command, agent_service, hub)
+
+        dispatcher.register("message.send", MessageSendCommand, message_send)
+        dispatcher.register("run.cancel", RunCancelCommand, run_cancel)
+        dispatcher.register("run.resume", RunResumeCommand, run_resume)
+        dispatcher.register("run.dismiss", RunDismissCommand, run_dismiss)
+        dispatcher.register(
+            "session.subscribe", SessionSubscribeCommand, session_subscribe
+        )
     return dispatcher
 
 

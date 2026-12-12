@@ -1,0 +1,461 @@
+"""Execution service for message turns.
+
+The service owns the short per-session critical sections and keeps graph
+execution outside those locks.  Persistence and graph implementations are
+injected so the service can be exercised with small fakes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import replace
+from pathlib import Path
+from uuid import UUID
+
+from ginus.agent.context import render_history
+from ginus.agent.events import RunEmitter, message_appended_event, run_status_event
+from ginus.agent.factory import RunAssemblyError
+from ginus.agent.nodes.finalize import (
+    dedupe_sources,
+    failed_result,
+    last_effective_text,
+)
+from ginus.agent.state import initial_state
+from ginus.errors import ConflictError, NotFoundError
+
+logger = logging.getLogger("ginus")
+
+
+class AgentService:
+    def __init__(
+        self,
+        *,
+        graph,
+        saver,
+        hub,
+        conversations,
+        runs,
+        sessions,
+        workspaces,
+        factory,
+        limits,
+        max_concurrent_runs: int = 2,
+    ) -> None:
+        self.graph = graph
+        self.saver = saver
+        self.hub = hub
+        self.conversations = conversations
+        self.runs = runs
+        self.sessions = sessions
+        self.workspaces = workspaces
+        self.factory = factory
+        self.limits = limits
+        self._session_locks: dict[str, asyncio.Lock] = {}
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._executions: dict[str, asyncio.Task] = {}
+        self._cancel: dict[str, asyncio.Event] = {}
+        self._stopping: set[str] = set()
+        self._capacity = asyncio.Semaphore(max_concurrent_runs)
+        self._shutting_down = False
+
+    def _lock(self, session_id: str) -> asyncio.Lock:
+        return self._session_locks.setdefault(session_id, asyncio.Lock())
+
+    async def submit(self, *, session_id: UUID, text: str) -> dict:
+        sid = str(session_id)
+        async with self._lock(sid):
+            session = await asyncio.to_thread(self.sessions.get, sid)
+            if session is None:
+                raise NotFoundError("session_not_found")
+            if session.get("deletion_state") == "deleting":
+                raise ConflictError("session_deleting")
+            task = self._tasks.get(sid)
+            if task is not None:
+                raise ConflictError("run_busy")
+            open_run = await asyncio.to_thread(self.runs.get_open, sid)
+            if open_run is not None:
+                raise ConflictError("run_open")
+
+            user = await asyncio.to_thread(
+                self.conversations.append_user,
+                sid,
+                text=text,
+                agent_type=session["agent_type"],
+            )
+            run = await asyncio.to_thread(
+                self.runs.create,
+                session_id=sid,
+                user_message_id=user["message_id"],
+                model=session["model"],
+                agent_type=session["agent_type"],
+            )
+            self._cancel[run["run_id"]] = asyncio.Event()
+            self._tasks[sid] = asyncio.create_task(self._execute(session, run))
+
+        self.hub.emit(sid, message_appended_event(sid, user))
+        self.hub.emit(sid, run_status_event(sid, run["run_id"], "running"))
+        return {
+            "run_id": run["run_id"],
+            "user_message_id": user["message_id"],
+            "status": "running",
+        }
+
+    async def _execute(self, session: dict, run: dict) -> None:
+        sid = run["session_id"]
+        run_id = run["run_id"]
+        emitter = RunEmitter(self.hub, sid, run_id)
+        try:
+            signal = self._cancel[run_id]
+            if sid in self._stopping or (self._shutting_down and not signal.is_set()):
+                return
+            try:
+                if signal.is_set():
+                    raise asyncio.CancelledError
+                execution = asyncio.create_task(
+                    self._execute_graph(session, run, emitter)
+                )
+                self._executions[run_id] = execution
+                result, checkpointed = await execution
+                if signal.is_set():
+                    raise asyncio.CancelledError
+            except asyncio.CancelledError:
+                if sid in self._stopping or (
+                    self._shutting_down and not signal.is_set()
+                ):
+                    raise
+                result = await self._cancelled_result(run)
+                checkpointed = False
+            except RunAssemblyError as error:
+                result = failed_result(error.code, retryable=error.retryable)
+                checkpointed = False
+            except Exception:
+                logger.exception("[run] unhandled failure run_id=%s", run_id)
+                result = failed_result("internal_error")
+                checkpointed = False
+            finally:
+                self._executions.pop(run_id, None)
+
+            publication = asyncio.create_task(
+                self._publish_result(sid, run, result, checkpointed)
+            )
+            try:
+                await asyncio.shield(publication)
+            except asyncio.CancelledError:
+                await publication
+                raise
+        finally:
+            self._tasks.pop(sid, None)
+            self._cancel.pop(run_id, None)
+
+    async def _execute_graph(self, session: dict, run: dict, emitter: RunEmitter):
+        emitter.status("queued")
+        async with self._capacity:
+            emitter.status("running")
+            return await self._run_graph(session, run, emitter)
+
+    async def _run_graph(self, session: dict, run: dict, emitter: RunEmitter):
+        run_id = run["run_id"]
+        config = {
+            "configurable": {"thread_id": run_id},
+            "recursion_limit": self.limits.recursion_limit,
+        }
+        snapshot = await self.graph.aget_state(config)
+        values = snapshot.values
+        pending = snapshot.next
+        if values.get("result") is not None and not pending:
+            return values["result"], True
+
+        workspace = await asyncio.to_thread(
+            self.workspaces.get, session["workspace_id"]
+        )
+        if workspace is None or not Path(workspace["root_path"]).is_dir():
+            return failed_result("workspace_unavailable", retryable=True), False
+
+        async with self.factory.run(
+            session=session,
+            workspace=workspace,
+            run=run,
+            cancel=self._cancel[run_id],
+            emitter=emitter,
+        ) as context:
+            if pending and values.get("fingerprint") == context.fingerprint:
+                active_ms = values.get("usage", {}).get("active_ms", 0)
+                context = replace(context, deadline=context.deadline - active_ms / 1000)
+                state = None
+            else:
+                checkpoint = snapshot.config["configurable"].get("checkpoint_id")
+                if values or pending or checkpoint:
+                    await self.saver.adelete_thread(run_id)
+                state = await asyncio.to_thread(
+                    self._initial_state, session, run, context
+                )
+            final = await self.graph.ainvoke(
+                state, config, context=context, durability="sync"
+            )
+            return final["result"], True
+
+    def _initial_state(self, session: dict, run: dict, context) -> dict:
+        records = self.conversations.records(run["session_id"])
+        history, text = render_history(records, run["user_message_id"])
+        return initial_state(
+            session_id=run["session_id"],
+            run_id=run["run_id"],
+            agent_type=session["agent_type"],
+            fingerprint=context.fingerprint,
+            system_prompt=context.system_prompt,
+            history=history,
+            text=text,
+        )
+
+    async def _publish_result(
+        self, sid: str, run: dict, result: dict, checkpointed: bool
+    ) -> None:
+        run_id = run["run_id"]
+        if not checkpointed:
+            try:
+                await self.graph.aupdate_state(
+                    {"configurable": {"thread_id": run_id}},
+                    {"result": result},
+                    as_node="finalize",
+                )
+            except Exception:
+                logger.exception("[run] result checkpoint failed run_id=%s", run_id)
+        try:
+            await self.publish(sid, run, result)
+        except Exception:
+            logger.exception("[run] publication failed run_id=%s", run_id)
+
+    async def publish(self, sid: str, run: dict, result: dict) -> None:
+        run_id = run["run_id"]
+        terminal = _run_status(result["status"])
+        error = result.get("error") or {}
+        record = None
+        async with self._lock(sid):
+            already = await asyncio.to_thread(
+                self.conversations.has_assistant, sid, run_id
+            )
+            if not already:
+                record = await asyncio.to_thread(
+                    self.conversations.append_assistant,
+                    sid,
+                    run_id=run_id,
+                    status=result["status"],
+                    content=build_content(result),
+                    error=result.get("error"),
+                )
+            await asyncio.to_thread(
+                self.runs.finish, run_id, terminal, error.get("code")
+            )
+
+        if record is not None:
+            self.hub.emit(sid, message_appended_event(sid, record))
+        self.hub.emit(sid, run_status_event(sid, run_id, terminal))
+        try:
+            await self.saver.adelete_thread(run_id)
+        except Exception:
+            logger.exception("[run] checkpoint cleanup failed run_id=%s", run_id)
+
+    async def cancel(self, *, session_id: UUID, run_id: UUID) -> dict:
+        sid, rid = str(session_id), str(run_id)
+        run = await asyncio.to_thread(self.runs.get, rid)
+        if run is None or run["session_id"] != sid:
+            raise NotFoundError("run_not_found")
+        signal = self._cancel.get(rid)
+        if run["status"] != "running" or signal is None:
+            raise ConflictError("run_not_cancellable")
+        if not signal.is_set():
+            signal.set()
+            execution = self._executions.get(rid)
+            if execution is not None and not execution.done():
+                execution.cancel()
+            self.hub.emit(sid, run_status_event(sid, rid, "cancelling"))
+        return {"status": "cancelling"}
+
+    async def _cancelled_result(self, run: dict) -> dict:
+        text = ""
+        try:
+            snapshot = await self.graph.aget_state(
+                {"configurable": {"thread_id": run["run_id"]}}
+            )
+            values = getattr(snapshot, "values", {}) or {}
+            text = last_effective_text(values.get("messages", []))
+        except Exception:
+            logger.exception(
+                "[run] cancellation checkpoint read failed run_id=%s", run["run_id"]
+            )
+        return {
+            "status": "cancelled",
+            "text": text or "The run was cancelled.",
+            "sources": [],
+            "error": None,
+        }
+
+    async def dismiss(self, *, session_id: UUID, run_id: UUID) -> dict:
+        sid, rid = str(session_id), str(run_id)
+        async with self._lock(sid):
+            if sid in self._stopping:
+                raise ConflictError("session_deleting")
+            run = await asyncio.to_thread(self.runs.get, rid)
+            if run is None or run["session_id"] != sid:
+                raise NotFoundError("run_not_found")
+            if run["status"] != "interrupted":
+                raise ConflictError("run_not_dismissable")
+            if not await asyncio.to_thread(self.conversations.has_assistant, sid, rid):
+                record = await asyncio.to_thread(
+                    self.conversations.append_assistant,
+                    sid,
+                    run_id=rid,
+                    status="cancelled",
+                    content=[
+                        {"type": "text", "text": "The unfinished run was dismissed."}
+                    ],
+                    error=None,
+                )
+                self.hub.emit(sid, message_appended_event(sid, record))
+            await asyncio.to_thread(self.runs.finish, rid, "cancelled")
+            await self.saver.adelete_thread(rid)
+        self.hub.emit(sid, run_status_event(sid, rid, "cancelled"))
+        return {"status": "cancelled"}
+
+    async def resume(self, *, session_id: UUID, run_id: UUID) -> dict:
+        sid, rid = str(session_id), str(run_id)
+        async with self._lock(sid):
+            run = await asyncio.to_thread(self.runs.get, rid)
+            if run is None or run["session_id"] != sid:
+                raise NotFoundError("run_not_found")
+            if run["status"] != "interrupted":
+                raise ConflictError("run_not_resumable")
+            task = self._tasks.get(sid)
+            if task is not None:
+                raise ConflictError("run_busy")
+            session = await asyncio.to_thread(self.sessions.get, sid)
+            if session is None:
+                raise NotFoundError("session_not_found")
+            if session.get("deletion_state") == "deleting":
+                raise ConflictError("session_deleting")
+            claimed = await asyncio.to_thread(self.runs.claim_resume, rid)
+            if claimed is None:
+                raise ConflictError("run_not_resumable")
+            self._cancel[rid] = asyncio.Event()
+            self._tasks[sid] = asyncio.create_task(self._execute(session, claimed))
+        self.hub.emit(sid, run_status_event(sid, rid, "running"))
+        return {"run_id": rid, "status": "running"}
+
+    async def delete_session(self, session_id: UUID) -> None:
+        sid = str(session_id)
+        async with self._lock(sid):
+            if sid in self._stopping:
+                raise ConflictError("session_deleting")
+            if await asyncio.to_thread(self.sessions.prepare_delete, sid) is None:
+                raise NotFoundError("session_not_found")
+            self._stopping.add(sid)
+        try:
+            await self.stop_session(sid)
+            await asyncio.to_thread(self.sessions.delete, sid)
+        finally:
+            self._stopping.discard(sid)
+
+    async def stop_session(self, session_id: str) -> None:
+        pending = await asyncio.to_thread(self.runs.get_open, session_id)
+        task = self._tasks.get(session_id)
+        if task is not None:
+            if pending is not None:
+                execution = self._executions.get(pending["run_id"])
+                if execution is not None:
+                    execution.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if pending is not None:
+            await self.saver.adelete_thread(pending["run_id"])
+        await asyncio.to_thread(self.conversations.delete_session, session_id)
+
+    async def snapshot(self, session_id: str, after_seq: int = 0) -> dict:
+        session = await asyncio.to_thread(self.sessions.get, session_id)
+        if session is None:
+            raise NotFoundError("session_not_found")
+        records = await asyncio.to_thread(
+            self.conversations.records, session_id, after_seq
+        )
+        revision = await asyncio.to_thread(self.conversations.last_seq, session_id)
+        open_run = await asyncio.to_thread(self.runs.get_open, session_id)
+        return {
+            "type": "session.snapshot",
+            "session_id": session_id,
+            "revision": revision,
+            "messages": records,
+            "active_run": (
+                None
+                if open_run is None
+                else {"run_id": open_run["run_id"], "status": open_run["status"]}
+            ),
+        }
+
+    async def reconcile(self) -> None:
+        for session_id in await asyncio.to_thread(self.conversations.session_ids):
+            await asyncio.to_thread(self.conversations.repair_tail, session_id)
+
+        sessions = {
+            item["session_id"]: item
+            for item in await asyncio.to_thread(self.sessions.list)
+        }
+        for session_id in await asyncio.to_thread(self.conversations.session_ids):
+            session = sessions.get(session_id)
+            if session is None:
+                continue
+            tail = await asyncio.to_thread(self.conversations.tail, session_id)
+            if tail is None or tail["role"] != "user":
+                continue
+            existing = await asyncio.to_thread(
+                self.runs.get_by_message_id, session_id, tail["message_id"]
+            )
+            if existing is None:
+                await asyncio.to_thread(
+                    self.runs.recover_row,
+                    session_id=session_id,
+                    user_message_id=tail["message_id"],
+                    model=session["model"],
+                    agent_type=session["agent_type"],
+                )
+
+        for status in ("running", "interrupted"):
+            for run in await asyncio.to_thread(self.runs.list_by_status, status):
+                record = await asyncio.to_thread(
+                    self.conversations.assistant_record,
+                    run["session_id"],
+                    run["run_id"],
+                )
+                if record is not None:
+                    await asyncio.to_thread(
+                        self.runs.finish,
+                        run["run_id"],
+                        _run_status(record["status"]),
+                        (record.get("error") or {}).get("code"),
+                    )
+                elif status == "running":
+                    await asyncio.to_thread(self.runs.mark_interrupted, run["run_id"])
+
+        for status in ("completed", "failed", "cancelled"):
+            runs = await asyncio.to_thread(self.runs.list_by_status, status)
+            for run in runs:
+                await self.saver.adelete_thread(run["run_id"])
+
+    async def shutdown(self) -> None:
+        self._shutting_down = True
+        tasks = list(self._tasks.values())
+        for run_id, execution in self._executions.items():
+            if not self._cancel[run_id].is_set():
+                execution.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def build_content(result: dict) -> list[dict]:
+    content = [{"type": "text", "text": result.get("text", "")}]
+    sources = dedupe_sources(result.get("sources") or [])
+    if sources:
+        content.append({"type": "sources", "sources": sources})
+    return content
+
+
+def _run_status(status: str) -> str:
+    return "completed" if status in ("complete", "partial") else status
