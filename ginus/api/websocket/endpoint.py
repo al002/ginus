@@ -1,26 +1,24 @@
 import asyncio
 import logging
-import re
-import secrets
 from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
+from ginus.api.security import WS_PROTOCOL, LocalGuard
 from ginus.api.websocket.dispatcher import UnknownCommand
 from ginus.api.websocket.handlers import create_command_dispatcher, request_id_from
-from ginus.api.websocket.session_create import SessionCreateHandler
+from ginus.errors import AppError
+from ginus.services.sessions import SessionService
 
 logger = logging.getLogger("ginus")
 HEARTBEAT_TIMEOUT_SECONDS = 60
-WS_PROTOCOL = "ginus.v1"
 
 
 def create_websocket_router(
-    port: int,
-    allowed_origin_re: re.Pattern,
-    expected_token: bytes,
+    guard: LocalGuard,
+    session_service: SessionService,
     heartbeat_timeout_seconds: float | None = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -33,18 +31,7 @@ def create_websocket_router(
 
     @router.websocket("/v1/ws")
     async def websocket_endpoint(websocket: WebSocket):
-        if websocket.headers.get("host") != f"127.0.0.1:{port}" or not allowed_origin_re.fullmatch(
-            websocket.headers.get("origin") or ""
-        ):
-            await websocket.close(code=1008)
-            return
-        protocols = websocket.scope.get("subprotocols", [])
-        credentials = [value[5:] for value in protocols if value.startswith("auth.")]
-        if (
-            protocols.count(WS_PROTOCOL) != 1
-            or len(credentials) != 1
-            or not secrets.compare_digest(credentials[0].encode("utf-8"), expected_token)
-        ):
+        if not guard.authenticate_websocket(websocket):
             await websocket.close(code=1008)
             return
         await websocket.accept(subprotocol=WS_PROTOCOL)
@@ -55,31 +42,33 @@ def create_websocket_router(
                 "server_id": server_id,
             }
         )
-        dispatcher = create_command_dispatcher(
-            SessionCreateHandler(
-                websocket.app.state.app_db_path, websocket.app.state.config_path
-            )
-        )
+        dispatcher = create_command_dispatcher(session_service)
         try:
             while True:
                 raw = await asyncio.wait_for(
                     websocket.receive_json(), timeout=heartbeat_timeout
                 )
+                request_id = request_id_from(raw)
                 try:
                     await dispatcher.dispatch(websocket, raw)
                 except (UnknownCommand, ValidationError):
-                    await websocket.send_json(
-                        {
-                            "type": "error",
-                            "request_id": request_id_from(raw),
-                            "error": {
-                                "code": "invalid_command",
-                                "message": "Invalid command",
-                                "retryable": False,
-                            },
-                        }
+                    await _send_error(
+                        websocket,
+                        request_id,
+                        "invalid_command",
+                        message="Invalid command",
                     )
-                    continue
+                except AppError as error:
+                    await _send_error(
+                        websocket, request_id, error.code, error.retryable
+                    )
+                except WebSocketDisconnect:
+                    raise
+                except Exception:
+                    # One bad command must not tear down the connection; the
+                    # client can retry or report with the request_id.
+                    logger.exception("[ws] command failed")
+                    await _send_error(websocket, request_id, "internal_error")
         except TimeoutError:
             await websocket.close(code=4408, reason="heartbeat_timeout")
         except WebSocketDisconnect:
@@ -88,3 +77,23 @@ def create_websocket_router(
             await websocket.close(code=1003)
 
     return router
+
+
+async def _send_error(
+    websocket: WebSocket,
+    request_id,
+    code: str,
+    retryable: bool = False,
+    message: str | None = None,
+) -> None:
+    await websocket.send_json(
+        {
+            "type": "error",
+            "request_id": request_id,
+            "error": {
+                "code": code,
+                "message": code if message is None else message,
+                "retryable": retryable,
+            },
+        }
+    )

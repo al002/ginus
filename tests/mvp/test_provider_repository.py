@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from ginus.persistence.app_db.providers import ProviderConflict, ProviderRepository
+from ginus.errors import ConflictError
+from ginus.persistence.app_db.providers import ProviderRepository
 
 
 @pytest.fixture
@@ -45,22 +46,23 @@ def test_model_list_persistence(repository):
     assert updated["models"] == [models[1]]
     assert restarted.get(provider_id) == updated
     assert restarted.update(provider_id, {"enabled": False})["models"] == [models[1]]
-    assert restarted.prepare_delete(provider_id)["models"] == [models[1]]
+    assert restarted.get(provider_id)["models"] == [models[1]]
     assert restarted.delete(provider_id) is True
 
 
-def test_default_models_and_conflict_rollback(repository):
+def test_default_models_and_name_is_not_updatable(repository):
     values = {"name": "test", "base_url": "https://example.com", "enabled": True}
     first = repository.create(values)
     assert first["models"] == []
-    second = repository.create({**values, "name": "other"})
+    with pytest.raises(ConflictError):
+        repository.create(values)
 
-    with pytest.raises(ProviderConflict):
-        repository.update(
-            second["provider_id"],
-            {"name": "test", "models": [{"name": "new", "enabled": False}]},
-        )
-    assert repository.get(second["provider_id"]) == second
+    updated = repository.update(
+        first["provider_id"],
+        {"name": "ignored", "models": [{"name": "new", "enabled": False}]},
+    )
+    assert updated["name"] == "test"
+    assert updated["models"] == [{"name": "new", "enabled": False}]
 
 
 @pytest.mark.parametrize("models", [None, "null", '"model"', "{}", "invalid"])
@@ -68,7 +70,9 @@ def test_database_rejects_non_array_models(repository, models):
     provider = repository.create(
         {"name": "test", "base_url": "https://example.com", "enabled": True}
     )
-    with sqlite3.connect(repository.database_path) as connection:
-        with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("UPDATE providers SET models = ?", (models,))
+    with (
+        sqlite3.connect(repository.database_path) as connection,
+        pytest.raises(sqlite3.IntegrityError),
+    ):
+        connection.execute("UPDATE providers SET models = ?", (models,))
     assert repository.get(provider["provider_id"]) == provider

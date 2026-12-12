@@ -1,3 +1,10 @@
+"""WebSocket command envelopes.
+
+Every command is strict about unknown fields: an unrecognized field usually
+means the client speaks a different protocol revision, and silently ignoring
+it would hide that.
+"""
+
 from typing import Literal
 from uuid import UUID
 
@@ -5,11 +12,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class DebugMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     message_id: UUID
     text: str = Field(min_length=1, max_length=4000)
 
 
 class DebugCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["debug.send"]
     request_id: UUID
     payload: DebugMessage
@@ -20,29 +31,25 @@ class EmptyPayload(BaseModel):
 
 
 class PingCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["ping"]
     request_id: UUID
     payload: EmptyPayload
 
 
-class UserContentBlock(BaseModel):
+class SessionCreatePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["text"]
-    text: str = Field(min_length=1, max_length=4000)
-
-
-class SessionCreatePayload(BaseModel):
     session_id: UUID
     provider_id: UUID
-    model: str = Field(min_length=1)
+    model: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
-    content: list[UserContentBlock] = Field(min_length=1)
 
 
 class SessionCreateCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     type: Literal["session.create"]
     request_id: UUID
     payload: SessionCreatePayload
-
-

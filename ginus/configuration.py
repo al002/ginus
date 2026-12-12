@@ -5,23 +5,24 @@ application state, while this module stores user-selected locations that may
 be changed without moving the database or session history.
 """
 
-import json
 import os
 import tempfile
-import threading
 from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
 
+from ginus.errors import UnavailableError
+from ginus.json_store import JsonFile, StoreError
 from ginus.paths import ConfigDirectoryError, user_config_dir
 
 
-class ConfigStoreError(Exception):
+class ConfigStoreError(UnavailableError):
     """A configuration file could not be read or safely written."""
 
 
 class ConfigValidationError(ConfigStoreError):
     """A configured value is syntactically valid JSON but unusable."""
+
+    status_code = 422
 
 
 def config_path() -> Path:
@@ -68,53 +69,30 @@ def normalize_workspace_root(value: str | os.PathLike[str]) -> Path:
         raise ConfigValidationError("workspace_root_invalid") from error
 
 
-_thread_lock = threading.RLock()
+def _store_error(error: StoreError) -> ConfigStoreError:
+    return ConfigStoreError(f"config_store_{error.code}")
 
 
 class ConfigStore:
     def __init__(self, path: Path):
         self.path = path
+        self._file = JsonFile(path)
 
     @contextmanager
     def locked(self):
         try:
-            with _thread_lock:
-                directory = self.path.parent
-                directory.mkdir(parents=True, exist_ok=True)
-                lock_path = directory / (self.path.name + ".lock")
-                fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o666)
-                try:
-                    if os.name == "nt":
-                        import msvcrt
-
-                        if os.fstat(fd).st_size == 0:
-                            os.write(fd, b"\0")
-                        os.lseek(fd, 0, os.SEEK_SET)
-                        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-                    else:
-                        import fcntl
-
-                        fcntl.flock(fd, fcntl.LOCK_EX)
-                    yield self
-                finally:
-                    os.close(fd)
-        except ConfigStoreError:
-            raise
-        except PermissionError as error:
-            raise ConfigStoreError("config_store_permissions") from error
-        except OSError as error:
-            raise ConfigStoreError("config_store_unavailable") from error
+            with self._file.locked():
+                yield self
+        except StoreError as error:
+            raise _store_error(error) from error
 
     def read(self) -> dict:
         try:
-            with self.path.open(encoding="utf-8") as stream:
-                data = json.load(stream)
-        except FileNotFoundError:
+            data = self._file.read()
+        except StoreError as error:
+            raise _store_error(error) from error
+        if data is None:
             return {}
-        except (ValueError, UnicodeError) as error:
-            raise ConfigStoreError("config_store_corrupt") from error
-        if not isinstance(data, dict):
-            raise ConfigStoreError("config_store_corrupt")
         if "workspace_root" in data:
             value = data["workspace_root"]
             if not isinstance(value, str) or not value.strip():
@@ -152,23 +130,11 @@ class ConfigStore:
             except OSError as error:
                 raise ConfigStoreError("workspace_root_unavailable") from error
             data["workspace_root"] = str(path)
-            self.write(data)
+            self._write(data)
         return path
 
-    def write(self, data: dict):
-        temporary = self.path.with_name(f".config-{uuid4().hex}")
+    def _write(self, data: dict) -> None:
         try:
-            with temporary.open("x", encoding="utf-8") as stream:
-                json.dump(data, stream, ensure_ascii=False, indent=2)
-                stream.write("\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            if os.name != "nt":
-                directory_fd = os.open(self.path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-        finally:
-            temporary.unlink(missing_ok=True)
+            self._file.write(data)
+        except StoreError as error:
+            raise _store_error(error) from error

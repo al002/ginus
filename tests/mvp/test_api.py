@@ -1,6 +1,5 @@
 import logging
 import sqlite3
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -8,9 +7,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from ginus.api.app import ALLOWED_ORIGIN_RE, create_app
+from ginus.api.app import create_app
+from ginus.api.security import LocalGuard
 from ginus.api.websocket import create_websocket_router
 from ginus.persistence.app_db.providers import ProviderRepository
+from ginus.services.sessions import SessionService
 
 ORIGIN = "http://127.0.0.1:1420"
 PORT = 18765
@@ -130,7 +131,11 @@ def test_connection_closes_after_heartbeat_timeout(tmp_path):
     app.state.app_db_path = tmp_path / "app.sqlite3"
     app.state.config_path = tmp_path / "config.json"
     app.include_router(
-        create_websocket_router(PORT, ALLOWED_ORIGIN_RE, b"test-sidecar-token", heartbeat_timeout_seconds=0.01)
+        create_websocket_router(
+            LocalGuard(PORT, b"test-sidecar-token"),
+            SessionService(tmp_path / "app.sqlite3", tmp_path / "config.json"),
+            heartbeat_timeout_seconds=0.01,
+        )
     )
     with (
         pytest.raises(WebSocketDisconnect) as error,
@@ -147,7 +152,11 @@ def test_ping_keeps_connection_alive(tmp_path):
     app.state.app_db_path = tmp_path / "app.sqlite3"
     app.state.config_path = tmp_path / "config.json"
     app.include_router(
-        create_websocket_router(PORT, ALLOWED_ORIGIN_RE, b"test-sidecar-token", heartbeat_timeout_seconds=0.1)
+        create_websocket_router(
+            LocalGuard(PORT, b"test-sidecar-token"),
+            SessionService(tmp_path / "app.sqlite3", tmp_path / "config.json"),
+            heartbeat_timeout_seconds=0.1,
+        )
     )
     with TestClient(app).websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
         assert ws.receive_json()["type"] == "ready"
@@ -170,7 +179,6 @@ def session_create_payload(provider_id, *, session_id=None, model="chosen", titl
         "provider_id": provider_id,
         "model": model,
         "title": title,
-        "content": [{"type": "text", "text": "not persisted yet"}],
     }
 
 
@@ -256,26 +264,84 @@ def test_session_create_is_idempotent_and_checks_conflicts(session_app):
         assert connection.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
 
 
-@pytest.mark.parametrize(
-    "content",
-    [
-        None,
-        "plain string",
-        [],
-        [{}],
-        [{"type": "text"}],
-        [{"type": "text", "text": ""}],
-        [{"type": "image", "url": "https://example.com/image.png"}],
-        [{"type": "text", "text": "valid", "message_id": str(uuid4())}],
-    ],
-)
-def test_session_create_validates_content_without_message_id(session_app, content):
+def test_session_create_reuses_existing_workspace_directory(session_app, tmp_path):
+    """A crash between mkdir and the database insert must not brick retries."""
+    from ginus.configuration import ConfigStore
+
+    workspace_root = tmp_path / "workspace-root"
+    ConfigStore(tmp_path / "config.json").set_workspace_root(str(workspace_root))
     with TestClient(session_app, base_url=f"http://127.0.0.1:{PORT}") as client:
         provider = seed_provider(
             session_app.state.app_db_path, [{"name": "chosen", "enabled": True}]
         )
         payload = session_create_payload(provider["provider_id"])
-        payload["content"] = content
+        (workspace_root / payload["session_id"]).mkdir(parents=True)
+        with client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
+            ws.receive_json()
+            ws.send_json(
+                {"type": "session.create", "request_id": str(uuid4()), "payload": payload}
+            )
+            ack = ws.receive_json()
+            assert ack["type"] == "ack"
+            assert ack["payload"]["session"]["session_id"] == payload["session_id"]
+        assert (workspace_root / payload["session_id"]).is_dir()
+
+
+def test_session_can_be_recreated_after_delete(session_app, tmp_path):
+    from ginus.configuration import ConfigStore
+
+    workspace_root = tmp_path / "workspace-root"
+    ConfigStore(tmp_path / "config.json").set_workspace_root(str(workspace_root))
+    with TestClient(
+        session_app,
+        base_url=f"http://127.0.0.1:{PORT}",
+        headers={"Origin": ORIGIN, "Authorization": "Bearer test-sidecar-token"},
+    ) as client:
+        provider = seed_provider(
+            session_app.state.app_db_path, [{"name": "chosen", "enabled": True}]
+        )
+        payload = session_create_payload(provider["provider_id"])
+        for _ in range(2):
+            with client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
+                ws.receive_json()
+                ws.send_json(
+                    {
+                        "type": "session.create",
+                        "request_id": str(uuid4()),
+                        "payload": payload,
+                    }
+                )
+                assert ws.receive_json()["type"] == "ack"
+            assert (
+                client.delete(f"/v1/sessions/{payload['session_id']}").status_code
+                == 204
+            )
+        assert (workspace_root / payload["session_id"]).is_dir()
+    with sqlite3.connect(session_app.state.app_db_path) as connection:
+        # The final iteration deletes the session again; workspace metadata and
+        # the directory are intentionally kept.
+        assert connection.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+        assert connection.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"content": [{"type": "text", "text": "unknown field"}]},
+        {"message_id": str(uuid4())},
+        {"session_id": "invalid"},
+        {"title": ""},
+        {"model": ""},
+        {"provider_id": "not-a-uuid"},
+        {"extra_roots": []},
+    ],
+)
+def test_session_create_rejects_invalid_payload(session_app, changes):
+    with TestClient(session_app, base_url=f"http://127.0.0.1:{PORT}") as client:
+        provider = seed_provider(
+            session_app.state.app_db_path, [{"name": "chosen", "enabled": True}]
+        )
+        payload = {**session_create_payload(provider["provider_id"]), **changes}
         with client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
             ws.receive_json()
             ws.send_json(

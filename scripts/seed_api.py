@@ -32,9 +32,8 @@ def parse_args() -> argparse.Namespace:
     get = commands.add_parser("get", help="Get a provider")
     get.add_argument("provider_name")
 
-    update = commands.add_parser("update", help="Update a provider")
+    update = commands.add_parser("update", help="Update a provider (name is immutable)")
     update.add_argument("provider_name")
-    update.add_argument("--name")
     update.add_argument("--base-url", help="Model provider URL")
     update.add_argument(
         "--models",
@@ -61,7 +60,7 @@ def main() -> int:
     payload = {}
     if args.command in ("create", "update"):
         for field in ("name", "base_url", "models", "enabled", "api_key"):
-            value = getattr(args, field)
+            value = getattr(args, field, None)
             if value is not None:
                 payload[field] = value
         if not payload:

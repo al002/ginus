@@ -1,3 +1,10 @@
+"""Sidecar entry point.
+
+The desktop host spawns this process, reads one JSON ``ready`` line from
+stdout with the bound port, and later writes ``{"type": "shutdown"}`` to stdin
+(or simply exits, closing the pipe) to stop the service.
+"""
+
 import argparse
 import asyncio
 import errno
@@ -14,39 +21,16 @@ from ginus.api.app import PROTOCOL_VERSION, create_app
 
 
 async def run(args):
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        if sys.platform == "win32":
-            # Windows SO_REUSEADDR permits multiple listeners on the same address.
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        else:
-            # Allow prompt restarts when closed connections remain in TIME_WAIT.
-            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((args.host, args.port))
-    except OSError as error:
-        listener.close()
-        if error.errno == errno.EADDRINUSE:
-            raise RuntimeError(
-                f"地址 {args.host}:{args.port} 无法绑定，可能已有服务正在监听或连接尚未完全关闭"
-            ) from error
-        raise
-    listener.listen(128)
-    listener.setblocking(False)
+    listener = _bind_listener(args.host, args.port)
     port = listener.getsockname()[1]
     app = create_app(args.app_data, port)
     server = uvicorn.Server(
         uvicorn.Config(app, log_level="info", access_log=False, ws_max_size=65536)
     )
     loop = asyncio.get_running_loop()
-
-    def watch_host():
-        # 宿主关闭 stdin 或退出时，触发 server 正常关闭。
-        for line in sys.stdin:
-            if json.loads(line).get("type") == "shutdown":
-                break
-        loop.call_soon_threadsafe(setattr, server, "should_exit", True)
-
-    threading.Thread(target=watch_host, daemon=True).start()
+    threading.Thread(
+        target=_watch_stdin, args=(loop, server), name="ginus-host-watch", daemon=True
+    ).start()
     task = asyncio.create_task(server.serve(sockets=[listener]))
     try:
         while not server.started:
@@ -69,11 +53,55 @@ async def run(args):
         listener.close()
 
 
+def _bind_listener(host: str, port: int) -> socket.socket:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform == "win32":
+            # Windows SO_REUSEADDR permits multiple listeners on one address.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Allow prompt restarts while closed connections sit in TIME_WAIT.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((host, port))
+    except OSError as error:
+        listener.close()
+        if error.errno == errno.EADDRINUSE:
+            raise RuntimeError(
+                f"地址 {host}:{port} 无法绑定，可能已有服务正在监听或连接尚未完全关闭"
+            ) from error
+        raise
+    listener.listen(128)
+    listener.setblocking(False)
+    return listener
+
+
+def _watch_stdin(loop: asyncio.AbstractEventLoop, server: uvicorn.Server) -> None:
+    """Shut the server down on a ``shutdown`` line or stdin EOF."""
+    try:
+        for line in sys.stdin:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and message.get("type") == "shutdown":
+                break
+    except (OSError, UnicodeError):
+        pass
+    finally:
+        # EOF, a shutdown command and a broken pipe all mean the host is gone.
+        loop.call_soon_threadsafe(setattr, server, "should_exit", True)
+
+
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description="Ginus local sidecar service")
     parser.add_argument("--app-data", type=Path, required=True)
     parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="TCP port; pass 0 to let the OS choose and read it from the ready line",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     try:

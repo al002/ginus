@@ -1,7 +1,7 @@
 [project]
 name = "ginus"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local sidecar service for the Ginus desktop AI agent"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -16,6 +16,9 @@ dependencies = [
     "uvicorn>=0.56.0",
 ]
 
+[project.scripts]
+ginus = "ginus.__main__:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -23,6 +26,3 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-
-[tool.fastapi]
-entrypoint = "ginus:api:app"

@@ -31,9 +31,10 @@ def test_provider_credentials(client, app, tmp_path):
     response = client.post("/v1/providers", json={**PAYLOAD, "api_key": secret})
     assert response.status_code == 201
     assert secret not in response.text
+    provider_name = response.json()["name"]
     path = response.headers["Location"]
     credentials = tmp_path / "credentials.json"
-    assert json.loads(credentials.read_text())["providers"] == {"openai": secret}
+    assert json.loads(credentials.read_text())["providers"] == {provider_name: secret}
     if os.name != "nt":
         assert stat.S_IMODE(credentials.stat().st_mode) == 0o600
         assert (
@@ -43,10 +44,16 @@ def test_provider_credentials(client, app, tmp_path):
     response = client.patch(path, json={"api_key": replacement})
     assert response.status_code == 200
     assert replacement not in response.text
-    assert json.loads(credentials.read_text())["providers"] == {"openai": replacement}
+    assert json.loads(credentials.read_text())["providers"] == {
+        provider_name: replacement
+    }
     response = client.patch(path, json={"name": "renamed", "api_key": secret})
-    assert response.status_code == 200
-    assert json.loads(credentials.read_text())["providers"] == {"renamed": secret}
+    assert response.status_code == 422
+    assert secret not in response.text
+    assert json.loads(credentials.read_text())["providers"] == {
+        provider_name: replacement
+    }
+    assert client.get(path).json()["name"] == provider_name
     assert secret.encode() not in app.state.app_db_path.read_bytes()
     assert replacement.encode() not in app.state.app_db_path.read_bytes()
 
@@ -107,20 +114,17 @@ def test_crud_and_restart(app):
         response = client.patch(
             path,
             json={
-                "name": "  Renamed  ",
                 "models": [{"name": "other", "enabled": True}],
-                "api_key": "test-renamed-key",
+                "api_key": "test-updated-key",
             },
         )
         assert response.status_code == 200
         updated = response.json()
-        assert updated["name"] == "Renamed"
+        assert updated["name"] == created["name"]
         assert updated["models"] == [{"name": "other", "enabled": True}]
         assert updated["created_at"] == created["created_at"]
         assert updated["updated_at"] >= created["updated_at"]
         assert updated["base_url"] == created["base_url"]
-        assert client.get(path).status_code == 404
-        path = f"/v1/providers/{updated['name']}"
 
     with TestClient(app, base_url=BASE_URL, headers=HEADERS) as client:
         assert client.get(path).json() == updated
@@ -133,7 +137,7 @@ def test_crud_and_restart(app):
 
 @pytest.mark.parametrize("method", ["get", "patch", "delete"])
 def test_missing_provider(client, method):
-    arguments = {"json": {"name": "updated"}} if method == "patch" else {}
+    arguments = {"json": {"enabled": False}} if method == "patch" else {}
     response = getattr(client, method)(f"/v1/providers/{uuid4()}", **arguments)
     assert response.status_code == 404
     assert response.json() == {"detail": "provider_not_found"}
@@ -146,6 +150,9 @@ def test_missing_provider(client, method):
     "changes",
     [
         {"name": "   "},
+        {"name": "line\nbreak"},
+        {"name": "tab\tname"},
+        {"name": "x" * 101},
         {"adapter": "openai_compatible"},
         {"models": [{"name": ""}]},
         {"models": [{"name": " "}]},
@@ -212,12 +219,32 @@ def test_enabled_configuration(client):
     assert provider["enabled"] is False
     path = f"/v1/providers/{provider['name']}"
     for enabled in (False, True):
-        response = client.patch(path, json={"enabled": enabled})
+        body = {"enabled": enabled}
+        if enabled:
+            body["api_key"] = "test-enable-key"
+        response = client.patch(path, json=body)
         assert response.status_code == 200
         assert response.json()["enabled"] is enabled
         provider = response.json()
     assert client.delete(path).status_code == 204
     assert client.delete(path).status_code == 404
+
+
+def test_enabling_remote_provider_requires_api_key(client):
+    response = client.post("/v1/providers", json=PAYLOAD)
+    assert response.status_code == 201
+    path = f"/v1/providers/{response.json()['name']}"
+    response = client.patch(path, json={"enabled": True})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "provider_credentials_missing"}
+    assert client.get(path).json()["enabled"] is False
+
+    response = client.post(
+        "/v1/providers",
+        json={**PAYLOAD, "name": "local", "base_url": "http://127.0.0.1:11434", "enabled": True},
+    )
+    assert response.status_code == 201
+    assert response.json()["enabled"] is True
 
 
 @pytest.mark.parametrize("model_fields", [{}, {"models": []}])
@@ -284,25 +311,21 @@ def test_create_name_conflict(client, provider):
     assert response.json()["name"] == "OpenAI"
 
 
-def test_update_name_conflict_rolls_back(client, provider):
-    response = client.post("/v1/providers", json={**PAYLOAD, "name": "ollama"})
-    assert response.status_code == 201
-    other = response.json()
-    path = f"/v1/providers/{other['name']}"
+@pytest.mark.parametrize("name", ["renamed", "openai", "  openai  "])
+def test_name_cannot_be_updated(client, provider, tmp_path, name):
+    path = f"/v1/providers/{provider['name']}"
     response = client.patch(
         path,
         json={
-            "name": "  openai  ",
+            "name": name,
             "models": [{"name": "changed", "enabled": True}],
-            "enabled": True,
+            "api_key": "test-rejected-key",
         },
     )
-    assert response.status_code == 409
-    assert response.json() == {"detail": "provider_name_conflict"}
-    assert client.get(path).json() == other
-    response = client.patch(path, json={"name": "ollama"})
-    assert response.status_code == 200
-    assert client.get(f"/v1/providers/{provider['name']}").json() == provider
+    assert response.status_code == 422
+    assert "test-rejected-key" not in response.text
+    assert client.get(path).json() == provider
+    assert not (tmp_path / "credentials.json").exists()
 
 
 def test_delete_referenced_provider(client, provider, tmp_path):
@@ -342,7 +365,7 @@ def test_delete_referenced_provider(client, provider, tmp_path):
         ("POST", "/v1/providers", PAYLOAD),
         ("GET", "/v1/providers", None),
         ("GET", f"/v1/providers/{uuid4()}", None),
-        ("PATCH", f"/v1/providers/{uuid4()}", {"name": "test"}),
+        ("PATCH", f"/v1/providers/{uuid4()}", {"enabled": False}),
         ("DELETE", f"/v1/providers/{uuid4()}", None),
     ],
 )

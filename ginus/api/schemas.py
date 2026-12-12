@@ -18,10 +18,28 @@ from pydantic import (
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
+def reject_control_characters(value: str) -> str:
+    """Names flow into logs, JSON and Location headers; keep them printable."""
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in value):
+        raise ValueError("Control characters are not allowed")
+    return value
+
+
+ProviderName = Annotated[
+    NonEmptyString,
+    StringConstraints(max_length=100),
+    AfterValidator(reject_control_characters),
+]
+
+
 class ProviderModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: NonEmptyString
+    name: Annotated[
+        NonEmptyString,
+        StringConstraints(max_length=200),
+        AfterValidator(reject_control_characters),
+    ]
     enabled: bool = True
 
 
@@ -46,26 +64,38 @@ class ConfigResponse(BaseModel):
     workspace_root: str
 
 
+def _non_blank_api_key(value: SecretStr | None) -> SecretStr | None:
+    if value is not None and not value.get_secret_value().strip():
+        raise ValueError("API key must not be blank")
+    return value
+
+
 class ProviderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: NonEmptyString
+    name: ProviderName
     base_url: HttpUrl
     models: Models = Field(default_factory=list)
     enabled: bool = False
     api_key: SecretStr | None = None
 
+    _validate_api_key = field_validator("api_key")(_non_blank_api_key)
+
 
 class ProviderUpdate(BaseModel):
+    """Partial update. ``name`` is the provider's permanent identity (it keys
+    the URL and the credential file), so it is not accepted here."""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: NonEmptyString | None = None
     base_url: HttpUrl | None = None
     models: Models | None = None
     enabled: bool | None = None
     api_key: SecretStr | None = None
 
-    @field_validator("name", "base_url", "models", "enabled", "api_key", mode="before")
+    _validate_api_key = field_validator("api_key")(_non_blank_api_key)
+
+    @field_validator("base_url", "models", "enabled", "api_key", mode="before")
     @classmethod
     def reject_null(cls, value):
         if value is None:
@@ -101,6 +131,8 @@ class SessionRoot(BaseModel):
     @field_validator("root_path")
     @classmethod
     def require_absolute_path(cls, value: str) -> str:
+        if "\0" in value:
+            raise ValueError("Root path must not contain NUL")
         if not Path(value).is_absolute():
             raise ValueError("Root path must be absolute")
         return value

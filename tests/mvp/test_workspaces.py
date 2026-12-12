@@ -5,8 +5,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from ginus.errors import ConflictError
 from ginus.persistence.app_db.providers import ProviderRepository
-from ginus.persistence.app_db.workspaces import WorkspaceConflict, WorkspaceRepository
+from ginus.persistence.app_db.workspaces import WorkspaceRepository
 
 
 @pytest.fixture
@@ -60,7 +61,7 @@ def test_duplicate_root_rolls_back(repository, values, field):
         "root_identity": "other-device:inode",
     }
     duplicate[field] = values[field]
-    with pytest.raises(WorkspaceConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.create(duplicate)
     assert error.value.code == "workspace_root_conflict"
     with sqlite3.connect(repository.database_path) as connection:
@@ -103,7 +104,7 @@ def test_delete_referenced_workspace(repository, values, deletion_state):
             ),
         )
 
-    with pytest.raises(WorkspaceConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.delete(workspace["workspace_id"])
     assert error.value.code == "workspace_in_use"
     with sqlite3.connect(repository.database_path) as connection:

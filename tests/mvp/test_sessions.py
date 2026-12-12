@@ -6,8 +6,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from ginus.errors import ConflictError
 from ginus.persistence.app_db.providers import ProviderRepository
-from ginus.persistence.app_db.sessions import SessionConflict, SessionRepository
+from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
 
 
@@ -120,7 +121,7 @@ def test_extra_roots_and_title_updates(repository, values, tmp_path):
     ],
 )
 def test_create_rejects_invalid_selection(repository, values, changes, code):
-    with pytest.raises(SessionConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.create({**values, **changes})
     assert error.value.code == code
     assert repository.list() == []
@@ -130,7 +131,7 @@ def test_create_rejects_invalid_selection(repository, values, changes, code):
 def test_disabled_provider(repository, values):
     providers = ProviderRepository(repository.database_path)
     providers.update(values["provider_id"], {"enabled": False})
-    with pytest.raises(SessionConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.create(values)
     assert error.value.code == "provider_disabled"
     assert repository.list() == []
@@ -140,7 +141,7 @@ def test_provider_without_models(repository, values):
     ProviderRepository(repository.database_path).update(
         values["provider_id"], {"models": []}
     )
-    with pytest.raises(SessionConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.create(values)
     assert error.value.code == "model_not_found"
     assert repository.list() == []
@@ -159,7 +160,7 @@ def test_model_snapshot_survives_provider_changes(repository, values):
 
 def test_duplicate_session_id_rolls_back(repository, values):
     session = repository.create(values)
-    with pytest.raises(SessionConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.create({**values, "model": "other", "title": "Duplicate"})
     assert error.value.code == "session_id_conflict"
     assert repository.list() == [session]
@@ -181,7 +182,7 @@ def test_deletion_state_and_filters(repository, values):
         repository.prepare_delete(session["session_id"])["deletion_state"] == "deleting"
     )
     before = repository.get(session["session_id"])
-    with pytest.raises(SessionConflict) as error:
+    with pytest.raises(ConflictError) as error:
         repository.update(session["session_id"], {"title": "Rejected"})
     assert error.value.code == "session_deleting"
     assert repository.get(session["session_id"]) == before
@@ -218,9 +219,11 @@ def test_extra_roots_must_be_an_array(repository, values, operation):
 @pytest.mark.parametrize("model", [None, "", "   "])
 def test_model_column_requires_a_name(repository, values, model):
     session = repository.create(values)
-    with sqlite3.connect(repository.database_path) as connection:
-        with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("UPDATE sessions SET model = ?", (model,))
+    with (
+        sqlite3.connect(repository.database_path) as connection,
+        pytest.raises(sqlite3.IntegrityError),
+    ):
+        connection.execute("UPDATE sessions SET model = ?", (model,))
     assert repository.get(session["session_id"]) == session
 
 

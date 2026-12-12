@@ -16,7 +16,7 @@ from ginus.configuration import (
     config_path,
     default_workspace_root,
 )
-from ginus.providers.credentials import credentials_path
+from ginus.credentials import credentials_path
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
