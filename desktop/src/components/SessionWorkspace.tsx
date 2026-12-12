@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
-import type { ModelChoice } from '../providers'
+import type { ModelChoice } from '../providers/types'
 import { useTranslation } from 'react-i18next'
 import type { Session, SessionMode } from '../types'
 import { Icon } from './Icon'
@@ -75,7 +75,7 @@ export function SessionWorkspace({ session, modelChoices, defaultModel, visible,
     <section className={`conversation ${hasMessages ? 'has-messages' : ''}`} aria-label={t('layout.conversation')}>
       {hasMessages ? <>
         <div className="message-scroll"><div className="message-thread">
-          {session.messages.map((message, index) => <article className="user-message" key={index}><span className="message-avatar">{t('conversation.youInitial')}</span><div><h2>{t('conversation.you')}</h2><p>{message}</p></div></article>)}
+          {session.messages.map((message) => <article className="user-message" key={message.id}><span className="message-avatar">{t('conversation.youInitial')}</span><div><h2>{t('conversation.you')}</h2><p>{message.content}</p></div></article>)}
           <p className="execution-note" role="status">{t('conversation.executionPending')}</p>
           <div ref={messagesEnd} />
         </div></div>

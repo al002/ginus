@@ -9,14 +9,16 @@ const STARTUP_TIMEOUT_MS = 3_000
 
 export default function App() {
   const [startupTimedOut, setStartupTimedOut] = useState(false)
-  const [socketReady, setSocketReady] = useState(backendSocket.state === 'connected')
+  // Whether the local service has ever answered; once a connection exists the
+  // shell is useful even if the service later drops (the status bar reports it).
+  const [serviceReached, setServiceReached] = useState(() => backendSocket.state === 'connected')
   const [connectionState, setConnectionState] = useState<ConnectionState>(backendSocket.state)
   const [theme, setTheme] = useTheme()
 
   useEffect(() => {
     const unsubscribe = backendSocket.onStateChange((state) => {
       setConnectionState(state)
-      if (state === 'connected') setSocketReady(true)
+      if (state === 'connected') setServiceReached(true)
     })
     backendSocket.start()
     return () => {
@@ -31,7 +33,7 @@ export default function App() {
   }, [])
 
   // Add future initialization requirements here; the timeout always remains the upper bound.
-  const startupReady = [socketReady].every(Boolean)
+  const startupReady = serviceReached
 
   return !startupReady && !startupTimedOut
     ? <SplashScreen />

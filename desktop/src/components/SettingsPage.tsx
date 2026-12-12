@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { modelKey, validBaseUrl, type Provider } from '../providers'
+import { modelKey, validBaseUrl } from '../providers/catalog'
+import type { Provider, ProviderDetailStatus } from '../providers/types'
 import type { TextSize, ThemePreference } from '../theme'
 import { BrandMark, Icon } from './Icon'
 
@@ -12,6 +13,7 @@ type Props = {
   textSize: TextSize
   onTextSizeChange: (size: TextSize) => void
   providers: Provider[]
+  providerDetailStatus: Record<string, ProviderDetailStatus>
   defaultModel: string | null
   onProviderOpen: (id: string) => void
   onProviderChange: (id: string, patch: Partial<Provider>) => void
@@ -65,7 +67,7 @@ export function SettingsPage(props: Props) {
               <div className="setting-row"><fieldset className="settings-radio-fieldset"><legend>{t('settings.textSize')}</legend><div className="settings-radio-group"><label className="settings-radio"><input type="radio" name="text-size" value="small" checked={props.textSize === 'small'} onChange={() => props.onTextSizeChange('small')} /><span>{t('settings.small')}</span></label><label className="settings-radio"><input type="radio" name="text-size" value="standard" checked={props.textSize === 'standard'} onChange={() => props.onTextSizeChange('standard')} /><span>{t('settings.standard')}</span></label><label className="settings-radio"><input type="radio" name="text-size" value="large" checked={props.textSize === 'large'} onChange={() => props.onTextSizeChange('large')} /><span>{t('settings.large')}</span></label></div></fieldset></div>
             </div></section>
             <section className="settings-group settings-preview" aria-labelledby="settings-preview-heading"><div className="settings-section-heading"><h2 id="settings-preview-heading">{t('settings.preview')}</h2></div><div className="settings-card preview-card"><span className="preview-kicker">Ginus</span><h2>{t('settings.previewTitle')}</h2><p>{t('settings.previewBody')}</p><div className="preview-lines" aria-hidden="true"><span /><span /><span /></div></div></section>
-          </> : provider ? <ProviderEditor key={provider.id} provider={provider} defaultModel={props.defaultModel} onChange={(patch) => props.onProviderChange(provider.id, patch)} onDefaultChange={props.onDefaultChange} onBack={() => navigate('models')} /> : <>
+          </> : provider ? <ProviderEditor key={provider.id} provider={provider} detailStatus={props.providerDetailStatus[provider.id] ?? 'idle'} defaultModel={props.defaultModel} onChange={(patch) => props.onProviderChange(provider.id, patch)} onDefaultChange={props.onDefaultChange} onBack={() => navigate('models')} /> : <>
             <div className="settings-page-heading"><span className="eyebrow">{t('settings.title')}</span><h1>{t('settings.models')}</h1><p>{t('providers.description')}</p></div>
             <section className="settings-group" aria-labelledby="providers-heading"><div className="settings-section-heading"><h2 id="providers-heading">{t('settings.models')}</h2><p>{t('providers.configureHint')}</p></div><ul className="provider-list">{props.providers.map((item) => <li key={item.id}><button type="button" className="provider-list-button" onClick={() => navigate('models', item.id)}><span className="provider-icon" aria-hidden="true">{item.name.slice(0, 1)}</span><span className="provider-list-copy"><span className="provider-name">{item.name}</span><span className="provider-meta">{t('providers.modelCount', { count: item.models.length })}</span></span><span className={`provider-status ${item.enabled ? 'is-enabled' : ''}`}>{item.enabled ? <><Icon name="check" size={13} />{t('providers.enabled')}</> : t('providers.disabled')}</span><Icon name="chevron" size={17} className="provider-chevron" /></button></li>)}</ul></section>
           </>}
@@ -75,8 +77,9 @@ export function SettingsPage(props: Props) {
   </div>
 }
 
-function ProviderEditor({ provider, defaultModel, onChange, onDefaultChange, onBack }: {
+function ProviderEditor({ provider, detailStatus, defaultModel, onChange, onDefaultChange, onBack }: {
   provider: Provider
+  detailStatus: ProviderDetailStatus
   defaultModel: string | null
   onChange: (patch: Partial<Provider>) => void
   onDefaultChange: (key: string) => void
@@ -104,6 +107,9 @@ function ProviderEditor({ provider, defaultModel, onChange, onDefaultChange, onB
   return <>
     <button type="button" className="text-button provider-back" onClick={onBack}><Icon name="back" size={15} />{t('providers.allProviders')}</button>
     <div className="settings-page-heading provider-heading"><span className="eyebrow">{t('settings.models')}</span><h1>{provider.name}</h1><p>{t('providers.configureHint')}</p></div>
+    {detailStatus === 'loading' && <p className="field-hint" role="status">{t('providers.detailLoading')}</p>}
+    {detailStatus === 'not-found' && <p className="field-hint">{t('providers.detailNotSaved')}</p>}
+    {detailStatus === 'error' && <p className="field-hint" role="alert">{t('providers.detailError')}</p>}
     <section className="settings-group" aria-labelledby="provider-connection-heading"><div className="settings-section-heading"><h2 id="provider-connection-heading">{t('providers.connection')}</h2><p>{t('providers.baseUrlHint')}</p></div><div className="settings-card">
       <div className="setting-row"><div className="setting-copy"><label htmlFor="provider-enabled">{t('providers.enableProvider')}</label><span>{t('providers.enableHint')}</span></div><input id="provider-enabled" className="switch-input" role="switch" type="checkbox" checked={provider.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} /></div>
       <div className="provider-field"><label htmlFor="provider-base-url">Base URL</label><input id="provider-base-url" type="url" value={provider.baseUrl} placeholder="https://api.example.com/v1" spellCheck={false} autoCapitalize="none" aria-invalid={invalidUrl || undefined} aria-describedby={invalidUrl ? 'base-url-error' : undefined} onChange={(event) => onChange({ baseUrl: event.target.value })} onBlur={() => setUrlTouched(true)} />{invalidUrl && <p id="base-url-error" className="field-error">{t('providers.invalidUrl')}</p>}</div>
@@ -111,7 +117,7 @@ function ProviderEditor({ provider, defaultModel, onChange, onDefaultChange, onB
     </div></section>
     <section className="settings-group" aria-labelledby="models-heading"><div className="settings-section-heading"><h2 id="models-heading">{t('providers.modelNames')}</h2><p>{t('providers.modelsHint')}</p></div><div className="settings-card models-card">
       {provider.models.length ? <ul className="configured-models">{provider.models.map((model, index) => {
-        const key = modelKey(provider.id, model.id)
+        const key = modelKey(provider.id, model.name)
         const isDefault = key === defaultModel
         return <li key={model.id}><div className="configured-model-name"><span title={model.name}>{model.name}</span></div><div className="configured-model-actions"><label className="default-model-option" title={t('providers.setDefault', { name: model.name })}><input type="radio" name="default-model" checked={isDefault} disabled={!provider.enabled || !model.enabled} onChange={() => onDefaultChange(key)} /><span>{t('providers.default')}</span><span className="sr-only"> · {model.name}</span></label><input className="switch-input" role="switch" type="checkbox" aria-label={t('providers.enableModel', { name: model.name })} checked={model.enabled} onChange={(event) => onChange({ models: provider.models.map((item) => item.id === model.id ? { ...item, enabled: event.target.checked } : item) })} /><button type="button" className="icon-button" aria-label={t('providers.removeModel', { name: model.name })} onClick={() => { setRemoved({ model, index }); onChange({ models: provider.models.filter((item) => item.id !== model.id) }); requestAnimationFrame(() => addModelRef.current?.focus()) }}><Icon name="close" size={15} /></button></div></li>
       })}</ul> : <div className="models-empty"><Icon name="spark" size={20} /><p>{t('providers.noModels')}</p></div>}

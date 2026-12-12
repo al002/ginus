@@ -1,5 +1,7 @@
 /* The OS owns the native titlebar and window controls. This toolbar is app UI. */
 .app-layout { display: flex; height: 100dvh; overflow: hidden; background: var(--surface); }
+/* The hidden attribute has to beat the display rule above while settings are open. */
+.app-layout[hidden] { display: none; }
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 10px 16px; border-radius: 8px; color: var(--on-accent); background: var(--action-bg); }
 .skip-link:focus { top: 8px; }
 .app-sidebar { display: none; width: 240px; flex-shrink: 0; flex-direction: column; background: var(--sidebar); border-right: 1px solid var(--border); font-size: calc(13px * var(--ui-text-scale)); }
