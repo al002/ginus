@@ -38,3 +38,20 @@ CREATE TABLE sessions (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE runs (
+    run_id     TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE,
+    user_seq   INTEGER NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'running'
+        CHECK (status IN ('running','completed','failed','cancelled','interrupted')),
+    error_code TEXT,
+    model      TEXT NOT NULL,
+    agent_type TEXT NOT NULL CHECK (agent_type IN ('agent','ask','plan')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (session_id, user_seq)
+);
+
+CREATE INDEX runs_status ON runs(status);
+CREATE INDEX runs_session ON runs(session_id, created_at);
