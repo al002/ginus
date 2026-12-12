@@ -33,3 +33,6 @@ export type ProviderResponse = {
 }
 
 export type ProviderDetailStatus = 'idle' | 'loading' | 'loaded' | 'not-found' | 'error'
+
+/** Shape returned by the provider list/create/update endpoints. */
+export type ProviderListResponse = ProviderResponse[]

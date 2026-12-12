@@ -20,6 +20,8 @@
     "conversation": "Conversation",
     "localSession": "Local session · not connected",
     "version": "Ginus 0.1.0",
+    "localHint": "Sessions and keys stay on this device",
+    "clock": "Current time",
     "newSession": "New session",
     "allSessions": "All sessions",
     "noSessions": "No sessions yet.",
@@ -30,17 +32,36 @@
     "connecting": "Connecting to local service…",
     "reconnecting": "Local service disconnected · retrying",
     "disconnected": "Local service disconnected",
-    "configuration-error": "Local service connection configuration error"
+    "configuration-error": "Local service connection configuration error",
+    "bannerHint": "Your draft stays on this device while the service is unavailable.",
+    "retry": "Reconnect"
   },
   "sessions": {
     "description": "Pick up where you left off.",
     "searchPlaceholder": "Search sessions…",
     "saved": "Conversation",
     "draft": "Draft",
+    "queued": "Waiting",
+    "error": "Needs attention",
     "noResults": "No matching sessions",
     "noResultsHint": "Try a different word or a shorter search.",
     "empty": "Room for your next idea",
-    "emptyHint": "Start a conversation and come back to it here."
+    "emptyHint": "Start a conversation and come back to it here.",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "columns": {
+      "time": "Time",
+      "session": "Session",
+      "mode": "Mode",
+      "state": "State"
+    },
+    "renamePrompt": "Enter a new session title",
+    "saveError": "Could not rename the session.",
+    "deleteError": "Could not delete the session.",
+    "confirmDelete": "Delete “{{title}}”?",
+    "cancel": "Cancel",
+    "listError": "Could not load sessions.",
+    "detailError": "Could not load session details."
   },
   "common": {
     "close": "Close",
@@ -49,13 +70,12 @@
   "splash": {
     "starting": "Starting Ginus",
     "tagline": "A little more possibility.",
-    "caption": "Your personal AI workspace"
+    "caption": "Local, auditable work on your device"
   },
   "welcome": {
     "eyebrow": "Your personal agent",
     "title": "What would you like to do?",
-    "description": "A space to think, build, and get things done. Start with an idea or a question.",
-    "starters": "A few places to start"
+    "description": "Start a local task and keep its context, sources, and results on this device."
   },
   "composer": {
     "label": "Write a message",
@@ -72,38 +92,24 @@
     "ask": "Ask",
     "plan": "Plan"
   },
-  "starters": {
-    "research": {
-      "title": "Explore a topic",
-      "description": "Find clarity in the details",
-      "prompt": "Help me research a topic. First, ask me what I want to explore, then compare the key ideas and sources."
-    },
-    "build": {
-      "title": "Build something",
-      "description": "From an idea to a first version",
-      "prompt": "Help me turn an idea into a working prototype. Ask about my goal and constraints before we begin."
-    },
-    "write": {
-      "title": "Find the right words",
-      "description": "Write, refine, and make it yours",
-      "prompt": "Help me draft a clear, thoughtful piece of writing. Ask about the audience, topic, and tone first."
-    },
-    "plan": {
-      "title": "Make a plan",
-      "description": "Break a big goal into small steps",
-      "prompt": "Help me create an actionable project plan. Ask about my goal, timeline, and resources first."
-    }
-  },
   "context": {
     "addFiles": "Add files",
-    "remove": "Remove {{name}}"
+    "remove": "Remove {{name}}",
+    "pendingHint": "Attached files stay with this draft until execution is available."
   },
   "conversation": {
     "youInitial": "Y",
     "you": "You",
+    "agent": "Ginus",
     "notConnected": "Message added to this session",
     "connectHint": "Execution has not started. You can add more details or adjust your model settings.",
-    "executionPending": "Agent execution is not connected yet."
+    "executionPending": "Agent execution is not connected yet.",
+    "executionQueued": "Message saved locally and waiting for the local service.",
+    "waitingForService": "Reconnect the local service to start execution.",
+    "agentRequired": "Choose a valid agent type first.",
+    "modelRequired": "Choose an available model first.",
+    "createError": "Could not create the session. Try again.",
+    "retry": "Try again"
   },
   "settings": {
     "title": "Settings",
@@ -138,19 +144,18 @@
     "disabled": "Disabled",
     "allProviders": "All providers",
     "configureHint": "Connection details and available model names.",
-    "detailLoading": "Loading saved settings from the local service…",
-    "detailNotSaved": "Not saved to the local service yet. Changes here last for this app session only.",
-    "detailError": "Could not read saved settings from the local service. Editing local values instead.",
+    "serviceError": "Could not save model settings to the local service.",
     "connection": "Connection",
     "enableProvider": "Enable provider",
     "enableHint": "Include its enabled models in the model picker.",
+    "baseUrl": "Base URL",
     "baseUrlHint": "Use the API base address supplied by your provider.",
     "invalidUrl": "Enter a valid HTTP or HTTPS address without embedded credentials.",
     "optional": "Optional",
     "keyPlaceholder": "Enter API key",
     "showKey": "Show API key",
     "hideKey": "Hide API key",
-    "keyHint": "Your key is kept only while this app session is open.",
+    "keyHint": "This key stays in memory for this app session and is sent only to the configured provider.",
     "modelNames": "Models",
     "modelsHint": "Add exact model IDs. Choose one default across all providers, or disable models you do not use.",
     "default": "Default",

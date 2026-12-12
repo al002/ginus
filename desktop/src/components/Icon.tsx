@@ -37,6 +37,6 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
 // An original, themeable mark shared by startup and the workspace.
 export function BrandMark({ size = 32 }: { size?: number }) {
   return <span className="brand-mark" style={{ '--mark-size': `${size}px` } as CSSProperties} aria-hidden="true">
-    <svg viewBox="0 0 40 40" fill="none"><path d="M28 12a12 12 0 1 0 3.8 12H21" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /><path d="m29 4 1.6 4.4L35 10l-4.4 1.6L29 16l-1.6-4.4L23 10l4.4-1.6Z" fill="currentColor" /></svg>
+    <svg viewBox="0 0 40 40" fill="none"><path d="M28 12a12 12 0 1 0 3.8 12H21" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /><path d="m29 4 1.6 4.4L35 10l-4.4 1.6L29 16l-1.6-4.4L23 10l4.4-1.6Z" fill="var(--spark)" /></svg>
   </span>
 }

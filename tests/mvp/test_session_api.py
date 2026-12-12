@@ -52,6 +52,7 @@ def seed_session(database, workspace_path):
             "workspace_id": workspace["workspace_id"],
             "provider_id": provider["provider_id"],
             "model": "chosen",
+            "agent_type": "agent",
             "title": "Original title",
         }
     )

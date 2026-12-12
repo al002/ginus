@@ -77,6 +77,13 @@ export class GinusWebSocket {
     this.setState('disconnected')
   }
 
+  /** Restart the local connection without resetting the owning UI. */
+  reconnect() {
+    const wasRunning = this.running
+    this.stop()
+    if (wasRunning) this.start()
+  }
+
   onStateChange(listener: (state: ConnectionState) => void) {
     this.stateListeners.add(listener)
     return () => { this.stateListeners.delete(listener) }

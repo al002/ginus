@@ -39,10 +39,11 @@ class PingCommand(BaseModel):
 
 
 class SessionCreatePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     session_id: UUID
     provider_id: UUID
+    agent_type: Literal["agent", "ask", "plan"]
     model: str = Field(min_length=1, max_length=200)
     title: str = Field(min_length=1, max_length=200)
 

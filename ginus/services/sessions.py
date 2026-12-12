@@ -27,24 +27,28 @@ class SessionService:
         self._lock = threading.Lock()
 
     def create(
-        self, *, session_id: UUID, provider_id: UUID, model: str, title: str
+        self, *, session_id: UUID, provider_id: UUID, model: str, title: str,
+        agent_type: str,
     ) -> dict:
         with self._lock:
             return self._create(
                 session_id=session_id,
                 provider_id=provider_id,
+                agent_type=agent_type,
                 model=model,
                 title=title,
             )
 
     def _create(
-        self, *, session_id: UUID, provider_id: UUID, model: str, title: str
+        self, *, session_id: UUID, provider_id: UUID, model: str, title: str,
+        agent_type: str,
     ) -> dict:
         session_key = str(session_id)
         existing = self._sessions.get(session_key)
         if existing is not None:
             if (
                 existing["provider_id"] != str(provider_id)
+                or existing["agent_type"] != agent_type
                 or existing["model"] != model
                 or existing["title"] != title
             ):
@@ -87,6 +91,7 @@ class SessionService:
                     "workspace_id": workspace["workspace_id"],
                     "provider_id": str(provider_id),
                     "model": model,
+                    "agent_type": agent_type,
                     "title": title,
                     "extra_roots": [],
                 }

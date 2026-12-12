@@ -340,9 +340,9 @@ def test_delete_referenced_provider(client, provider, tmp_path):
         )
         connection.execute(
             """INSERT INTO sessions (
-                session_id, workspace_id, provider_id, model, title,
+                session_id, workspace_id, provider_id, agent_type, model, title,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 'test', ?, ?)""",
+            ) VALUES (?, ?, ?, 'agent', ?, 'test', ?, ?)""",
             (
                 session_id,
                 workspace_id,

@@ -8,6 +8,8 @@ export type ProviderState = {
 }
 
 export type ProviderAction =
+  | { type: 'loaded'; details: ProviderResponse[] }
+  | { type: 'saved'; id: string; detail: ProviderResponse }
   | { type: 'update'; id: string; patch: Partial<Provider> }
   | { type: 'default'; key: string }
   | { type: 'detail-loading'; id: string }
@@ -21,6 +23,23 @@ function selectableDefault(providers: ProviderState['providers'], defaultModel: 
 }
 
 export function providerReducer(state: ProviderState, action: ProviderAction): ProviderState {
+  if (action.type === 'loaded') {
+    const byName = new Map(action.details.map((detail) => [detail.name.toLocaleLowerCase(), detail]))
+    const providers = state.providers.map((provider) => {
+      const detail = byName.get(provider.name.toLocaleLowerCase()) ?? byName.get(provider.id.toLocaleLowerCase())
+      if (!detail) return provider
+      return mergeProvider(provider, detail)
+    })
+    const known = new Set(providers.map((provider) => provider.providerId).filter(Boolean))
+    for (const detail of action.details) {
+      if (!known.has(detail.provider_id)) providers.push(createBackendProvider(detail))
+    }
+    return { ...state, providers, defaultModel: selectableDefault(providers, state.defaultModel) }
+  }
+  if (action.type === 'saved') {
+    const providers = state.providers.map((provider) => provider.id === action.id ? mergeProvider(provider, action.detail) : provider)
+    return { ...state, providers, defaultModel: selectableDefault(providers, state.defaultModel) }
+  }
   if (action.type === 'detail-loading' || action.type === 'detail-not-found' || action.type === 'detail-error') {
     const status = action.type.slice('detail-'.length) as ProviderDetailStatus
     return { ...state, providerDetailStatus: { ...state.providerDetailStatus, [action.id]: status } }
@@ -58,4 +77,29 @@ export function providerReducer(state: ProviderState, action: ProviderAction): P
   }
   const providers = state.providers.map((provider) => provider.id === action.id ? { ...provider, ...action.patch } : provider)
   return { ...state, providers, defaultModel: selectableDefault(providers, state.defaultModel) }
+}
+
+function mergeProvider(provider: ProviderState['providers'][number], detail: ProviderResponse) {
+  const existingModels = new Map(provider.models.map((model) => [model.name, model.id]))
+  return {
+    ...provider,
+    providerId: detail.provider_id,
+    name: detail.name,
+    baseUrl: detail.base_url,
+    enabled: detail.enabled,
+    models: detail.models.map((model) => ({ id: existingModels.get(model.name) ?? `${provider.id}:${model.name}`, name: model.name, enabled: model.enabled })),
+  }
+}
+
+function createBackendProvider(detail: ProviderResponse): ProviderState['providers'][number] {
+  return {
+    id: `backend-${detail.provider_id}`,
+    providerId: detail.provider_id,
+    name: detail.name,
+    baseUrl: detail.base_url,
+    apiKey: '',
+    enabled: detail.enabled,
+    requiresKey: true,
+    models: detail.models.map((model) => ({ id: `backend-${detail.provider_id}:${model.name}`, name: model.name, enabled: model.enabled })),
+  }
 }

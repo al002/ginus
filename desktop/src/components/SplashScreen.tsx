@@ -3,9 +3,9 @@ import { BrandMark } from './Icon'
 
 export function SplashScreen() {
   const { t } = useTranslation()
-  return <main className="splash-screen" aria-label={t('splash.starting')} aria-busy="true">
+  return <main className="splash" aria-label={t('splash.starting')} aria-busy="true">
     <div className="splash-identity">
-      <BrandMark size={76} />
+      <BrandMark size={64} />
       <h1>Ginus</h1>
       <p>{t('splash.tagline')}</p>
       <div className="splash-progress" role="status"><span className="sr-only">{t('splash.starting')}</span></div>

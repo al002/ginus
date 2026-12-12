@@ -28,6 +28,7 @@ CREATE TABLE sessions (
     session_id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL REFERENCES workspaces(workspace_id),
     provider_id TEXT NOT NULL REFERENCES providers(provider_id),
+    agent_type TEXT NOT NULL CHECK (agent_type IN ('agent', 'ask', 'plan')),
     model TEXT NOT NULL CHECK (length(trim(model)) > 0),
     title TEXT NOT NULL,
     extra_roots TEXT NOT NULL DEFAULT '[]'

@@ -170,12 +170,14 @@ def test_ping_keeps_connection_alive(tmp_path):
 def session_app(tmp_path, monkeypatch):
     monkeypatch.setenv("GINUS_API_TOKEN", "test-sidecar-token")
     monkeypatch.setenv("GINUS_CONFIG_FILE", str(tmp_path / "config.json"))
+    monkeypatch.setenv("HOME", str(tmp_path))
     return create_app(tmp_path, PORT)
 
 
 def session_create_payload(provider_id, *, session_id=None, model="chosen", title="New session"):
     return {
         "session_id": session_id or str(uuid4()),
+        "agent_type": "agent",
         "provider_id": provider_id,
         "model": model,
         "title": title,
@@ -203,6 +205,7 @@ def test_session_create_creates_workspace_and_session(session_app, tmp_path):
             session_app.state.app_db_path, [{"name": "chosen", "enabled": True}]
         )
         payload = session_create_payload(provider["provider_id"])
+        payload["agent_type"] = "plan"
         request_id = str(uuid4())
         with client.websocket_connect("/v1/ws", headers=WS_HEADERS) as ws:
             assert ws.receive_json()["type"] == "ready"
@@ -217,6 +220,7 @@ def test_session_create_creates_workspace_and_session(session_app, tmp_path):
             workspace = ack["payload"]["workspace"]
             assert session["session_id"] == payload["session_id"]
             assert session["provider_id"] == provider["provider_id"]
+            assert session["agent_type"] == "plan"
             assert session["model"] == "chosen"
             assert session["title"] == payload["title"]
             assert session["extra_roots"] == []
@@ -231,6 +235,17 @@ def test_session_create_creates_workspace_and_session(session_app, tmp_path):
             with sqlite3.connect(session_app.state.app_db_path) as connection:
                 assert connection.execute("SELECT count(*) FROM workspaces").fetchone()[0] == 1
                 assert connection.execute("SELECT count(*) FROM sessions").fetchone()[0] == 1
+
+
+    with TestClient(
+        create_app(tmp_path, PORT),
+        base_url=f"http://127.0.0.1:{PORT}",
+        headers={"Origin": ORIGIN, "Authorization": "Bearer test-sidecar-token"},
+    ) as restarted:
+        detail = restarted.get(f"/v1/sessions/{payload['session_id']}").json()
+        assert detail["agent_type"] == "plan"
+        assert detail["workspace_id"] == workspace["workspace_id"]
+        assert restarted.get("/v1/sessions?deletion_state=active").json() == [detail]
 
 
 def test_session_create_is_idempotent_and_checks_conflicts(session_app):
@@ -330,6 +345,8 @@ def test_session_can_be_recreated_after_delete(session_app, tmp_path):
         {"content": [{"type": "text", "text": "unknown field"}]},
         {"message_id": str(uuid4())},
         {"session_id": "invalid"},
+        {"agent_type": "invalid"},
+        {"title": "   "},
         {"title": ""},
         {"model": ""},
         {"provider_id": "not-a-uuid"},

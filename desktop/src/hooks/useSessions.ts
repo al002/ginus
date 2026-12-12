@@ -1,34 +1,75 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createSession, isEmptySession, type Session } from '../types.ts'
+import { deleteSession, getSession, listSessions, renameSession } from '../api/sessions.ts'
 
-/**
- * Owns the session list and the active selection. Kept out of the layout
- * component so view state (sidebar, settings, shortcuts) cannot accidentally
- * become the source of truth for session data.
- */
-export function useSessions() {
+export function useSessions(connected: boolean, onError: (key: string) => void) {
   const [sessions, setSessions] = useState<Session[]>(() => [createSession()])
   const [activeId, setActiveId] = useState<string | null>(null)
-  const activeSession = sessions.find((session) => session.id === activeId) ?? sessions[0]
+  const activeSession = sessions.find(session => session.id === activeId) ?? sessions[0]
+  const report = useEffectEvent(onError)
+  const detailRequest = useRef<AbortController | null>(null)
+  const loaded = useRef(false)
+
+  useEffect(() => {
+    if (loaded.current) return
+    const controller = new AbortController()
+    listSessions(controller.signal).then(items => {
+      if (controller.signal.aborted) return
+      loaded.current = true
+      setSessions(previous => {
+        const known = new Set(previous.map(session => session.id))
+        return [...previous, ...items.filter(item => !known.has(item.id))]
+      })
+    }).catch(() => {
+      if (!controller.signal.aborted) report('sessions.listError')
+    })
+    return () => controller.abort()
+  }, [connected])
+
+  useEffect(() => () => detailRequest.current?.abort(), [])
 
   const updateSession = useCallback((patch: Partial<Session>) => {
-    setSessions((previous) => previous.map((session) => session.id === activeSession.id ? { ...session, ...patch } : session))
+    setSessions(previous => previous.map(session => session.id === activeSession.id ? { ...session, ...patch } : session))
   }, [activeSession.id])
 
-  /** Reuse an untouched draft instead of piling up empty sessions. Returns its id. */
-  const newSession = useCallback(() => {
+  function newSession() {
+    detailRequest.current?.abort()
     const empty = sessions.find(isEmptySession)
-    if (empty) {
-      setActiveId(empty.id)
-      return empty.id
-    }
-    const session = createSession()
-    setSessions((previous) => [session, ...previous])
+    const session = empty ?? createSession()
+    if (!empty) setSessions(previous => [session, ...previous])
     setActiveId(session.id)
-    return session.id
-  }, [sessions])
+  }
 
-  const openSession = useCallback((id: string) => setActiveId(id), [])
+  function openSession(id: string) {
+    detailRequest.current?.abort()
+    setActiveId(id)
+    const target = sessions.find(item => item.id === id)
+    if (!target?.remote) return
+    const controller = new AbortController()
+    detailRequest.current = controller
+    getSession(id, controller.signal).then(detail => {
+      if (controller.signal.aborted) return
+      // A completed rename replaces the metadata object while this GET is in flight.
+      setSessions(items => items.map(item => item.remote === target.remote ? { ...item, ...detail } : item))
+    }).catch(() => {
+      if (!controller.signal.aborted) onError('sessions.detailError')
+    })
+  }
 
-  return { sessions, activeSession, updateSession, newSession, openSession }
+  async function rename(session: Session, title: string) {
+    const updated = session.remote ? await renameSession(session.id, title) : { title }
+    setSessions(items => items.map(item => item.id === session.id ? { ...item, ...updated } : item))
+  }
+
+  async function remove(session: Session) {
+    if (session.remote) await deleteSession(session.id)
+    const fallback = createSession()
+    setSessions(items => {
+      const remaining = items.filter(item => item.id !== session.id)
+      return remaining.length ? remaining : [fallback]
+    })
+    setActiveId(current => current === session.id ? null : current)
+  }
+
+  return { sessions, activeSession, updateSession, newSession, openSession, renameSession: rename, deleteSession: remove }
 }

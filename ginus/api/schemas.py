@@ -169,6 +169,7 @@ class SessionUpdate(BaseModel):
 class SessionResponse(BaseModel):
     session_id: UUID
     workspace_id: UUID
+    agent_type: Literal["agent", "ask", "plan"]
     provider_id: UUID
     model: str
     title: str

@@ -20,6 +20,8 @@
     "conversation": "对话",
     "localSession": "本地会话 · 尚未连接",
     "version": "Ginus 0.1.0",
+    "localHint": "会话与密钥只保存在本机",
+    "clock": "当前时间",
     "newSession": "新建会话",
     "allSessions": "全部会话",
     "noSessions": "还没有会话。",
@@ -30,17 +32,36 @@
     "connecting": "正在连接本地服务…",
     "reconnecting": "本地服务未连接 · 正在重试",
     "disconnected": "本地服务未连接",
-    "configuration-error": "本地服务连接配置有误"
+    "configuration-error": "本地服务连接配置有误",
+    "bannerHint": "服务不可用期间，草稿会保存在这台设备上。",
+    "retry": "重新连接"
   },
   "sessions": {
     "description": "回到上次停下的地方，继续向前。",
     "searchPlaceholder": "搜索会话…",
     "saved": "对话",
     "draft": "草稿",
+    "queued": "等待执行",
+    "error": "需要处理",
     "noResults": "没有找到匹配的会话",
     "noResultsHint": "试试其他关键词，或缩短搜索内容。",
     "empty": "为下一个想法，留一点空间",
-    "emptyHint": "开始一段对话，就能在这里找到它。"
+    "emptyHint": "开始一段对话，就能在这里找到它。",
+    "today": "今天",
+    "yesterday": "昨天",
+    "columns": {
+      "time": "时间",
+      "session": "会话",
+      "mode": "模式",
+      "state": "状态"
+    },
+    "renamePrompt": "输入新的会话标题",
+    "saveError": "会话重命名失败。",
+    "deleteError": "会话删除失败。",
+    "confirmDelete": "删除会话“{{title}}”？",
+    "cancel": "取消",
+    "listError": "无法加载会话列表。",
+    "detailError": "无法加载会话详情。"
   },
   "common": {
     "close": "关闭",
@@ -49,13 +70,12 @@
   "splash": {
     "starting": "正在启动 Ginus",
     "tagline": "让想法，多一种可能。",
-    "caption": "你的个人 AI 工作空间"
+    "caption": "在本机完成，可追溯的工作"
   },
   "welcome": {
     "eyebrow": "你的个人智能助手",
     "title": "今天，想做点什么？",
-    "description": "一起思考、创造，把想法变成行动。从一个灵感或问题开始。",
-    "starters": "不妨从这里开始"
+    "description": "从一项本地任务开始，让上下文、来源和结果都留在这台设备上。"
   },
   "composer": {
     "label": "输入消息",
@@ -72,38 +92,24 @@
     "ask": "问答",
     "plan": "规划"
   },
-  "starters": {
-    "research": {
-      "title": "探索一个主题",
-      "description": "梳理信息，发现关键线索",
-      "prompt": "帮我深入调研一个主题。先询问我想探索的方向，再比较关键观点和信息来源。"
-    },
-    "build": {
-      "title": "做点新东西",
-      "description": "从一个想法到第一个版本",
-      "prompt": "帮我把一个想法变成可用的原型。开始前先了解我的目标和限制条件。"
-    },
-    "write": {
-      "title": "找到合适的表达",
-      "description": "起草、润色，让文字更像你",
-      "prompt": "帮我写一篇清晰、有想法的文章。先询问读者、主题以及我希望的语气。"
-    },
-    "plan": {
-      "title": "制定一个计划",
-      "description": "把大目标拆成可执行的小步",
-      "prompt": "帮我制定一份可执行的项目计划。先了解我的目标、时间安排和可用资源。"
-    }
-  },
   "context": {
     "addFiles": "添加文件",
-    "remove": "移除 {{name}}"
+    "remove": "移除 {{name}}",
+    "pendingHint": "执行服务可用前，附件会保留在这份草稿中。"
   },
   "conversation": {
     "youInitial": "你",
     "you": "你",
+    "agent": "Ginus",
     "notConnected": "消息已添加到本次会话",
     "connectHint": "尚未启动执行。你可以继续补充内容，或在模型设置中调整配置。",
-    "executionPending": "尚未接入 Agent 执行。"
+    "executionPending": "尚未接入 Agent 执行。",
+    "executionQueued": "消息已保存在本机，等待本地服务。",
+    "waitingForService": "重新连接本地服务后才能开始执行。",
+    "agentRequired": "请选择有效的 Agent 类型。",
+    "modelRequired": "请先选择可用模型。",
+    "createError": "会话创建失败，请稍后重试。",
+    "retry": "再试一次"
   },
   "settings": {
     "title": "设置",
@@ -138,19 +144,18 @@
     "disabled": "已禁用",
     "allProviders": "全部服务商",
     "configureHint": "管理连接信息与模型名称。",
-    "detailLoading": "正在从本地服务读取已保存的设置…",
-    "detailNotSaved": "尚未保存到本地服务，当前修改仅在本次打开应用期间有效。",
-    "detailError": "无法从本地服务读取已保存的设置，当前编辑的是本地值。",
+    "serviceError": "模型设置保存到本地服务失败。",
     "connection": "连接设置",
     "enableProvider": "启用服务商",
     "enableHint": "在模型选择器中显示已启用的模型。",
+    "baseUrl": "基础 URL",
     "baseUrlHint": "填写服务商提供的 API 基础地址。",
     "invalidUrl": "请输入有效的 HTTP 或 HTTPS 地址，不要在地址中包含账户或密码。",
     "optional": "可选",
     "keyPlaceholder": "输入 API Key",
     "showKey": "显示 API Key",
     "hideKey": "隐藏 API Key",
-    "keyHint": "密钥仅在本次打开应用期间保留。",
+    "keyHint": "密钥仅在本次打开应用期间保留，只会发送给你配置的服务商。",
     "modelNames": "模型",
     "modelsHint": "填写准确的模型 ID。可跨服务商选择一个默认模型，也可禁用不使用的模型。",
     "default": "默认",

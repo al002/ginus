@@ -60,13 +60,14 @@ class SessionRepository:
             try:
                 row = connection.execute(
                     """INSERT INTO sessions (
-                        session_id, workspace_id, provider_id, model, title,
+                        session_id, workspace_id, provider_id, agent_type, model, title,
                         extra_roots, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
                     (
                         values.get("session_id") or str(uuid4()),
                         values["workspace_id"],
                         values["provider_id"],
+                        values["agent_type"],
                         values["model"],
                         values["title"],
                         json.dumps(values.get("extra_roots", []), ensure_ascii=False),

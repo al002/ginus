@@ -54,6 +54,7 @@ def create_command_dispatcher(session_service: SessionService) -> CommandDispatc
             session_service.create,
             session_id=payload.session_id,
             provider_id=payload.provider_id,
+            agent_type=payload.agent_type,
             model=payload.model,
             title=payload.title,
         )

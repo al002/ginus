@@ -8,12 +8,12 @@ test('a new session is empty and therefore not listed', () => {
   assert.equal(isSavedSession(session), false)
 })
 
-test('sessions with content in any field are saved', () => {
-  const message = { id: 'm1', role: 'user', content: 'hello' }
-  assert.equal(isSavedSession({ ...createSession(), draft: '  x  ' }), true)
-  assert.equal(isSavedSession({ ...createSession(), title: 'T' }), true)
-  assert.equal(isSavedSession({ ...createSession(), messages: [message] }), true)
-  assert.equal(isSavedSession({ ...createSession(), attachments: [{ id: 'a', name: 'f.txt', size: 1 }] }), true)
+test('drafts stay hidden until the server confirms creation', () => {
+  const draft = { ...createSession(), draft: 'hello', attachments: [{ id: 'a', name: 'f.txt', size: 1 }] }
+  assert.equal(isSavedSession(draft), false)
+  assert.equal(isSavedSession({ ...draft, executionState: 'creating' }), false)
+  const remote = { providerId: 'provider', model: 'model', updatedAt: '2026-01-01T00:00:00Z' }
+  assert.equal(isSavedSession({ ...draft, title: 'hello', remote }), true)
 })
 
 test('the title comes from the first draft line and is bounded', () => {

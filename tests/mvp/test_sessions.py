@@ -1,12 +1,12 @@
 import json
 import sqlite3
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 
 from ginus.errors import ConflictError
+from ginus.storage import bootstrap_database
 from ginus.persistence.app_db.providers import ProviderRepository
 from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
@@ -15,10 +15,7 @@ from ginus.persistence.app_db.workspaces import WorkspaceRepository
 @pytest.fixture
 def repository(tmp_path):
     database = tmp_path / "app.sqlite3"
-    with sqlite3.connect(database) as connection:
-        connection.executescript(
-            Path("ginus/persistence/app_db/001_initial.sql").read_text()
-        )
+    bootstrap_database(database)
     return SessionRepository(database)
 
 
@@ -44,6 +41,7 @@ def values(repository, tmp_path):
         "workspace_id": workspace["workspace_id"],
         "provider_id": provider["provider_id"],
         "model": "chosen",
+        "agent_type": "agent",
         "title": "Session title",
     }
 

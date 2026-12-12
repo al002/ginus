@@ -89,9 +89,9 @@ def test_delete_referenced_workspace(repository, values, deletion_state):
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(
             """INSERT INTO sessions (
-                session_id, workspace_id, provider_id, model, title,
+                session_id, workspace_id, provider_id, agent_type, model, title,
                 deletion_state, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            ) VALUES (?, ?, ?, 'agent', ?, ?, ?, ?, ?)""",
             (
                 session_id,
                 workspace["workspace_id"],
