@@ -1,7 +1,8 @@
 """Provider API key storage.
 
-Keys live outside the application database in ``{"providers": {name: key}}``.
-Provider names are immutable after creation, so the mapping is stable.
+Keys live outside the application database in provider and integration-specific
+namespaces. Provider names are immutable after creation, so that mapping stays
+stable while other integrations can evolve independently.
 """
 
 import os
@@ -54,7 +55,7 @@ class CredentialStore:
             raise _store_error(error) from error
         if data is None:
             return {"providers": {}}
-        providers = data.get("providers")
+        providers = data.get("providers", {})
         if not isinstance(providers, dict):
             raise CredentialStoreError("credential_store_corrupt")
         for key, value in providers.items():
@@ -66,6 +67,17 @@ class CredentialStore:
                 or not value
             ):
                 raise CredentialStoreError("credential_store_corrupt")
+        web_search = data.get("web_search", {})
+        if not isinstance(web_search, dict):
+            raise CredentialStoreError("credential_store_corrupt")
+        if any(
+            not isinstance(key, str)
+            or not key
+            or not isinstance(value, str)
+            for key, value in web_search.items()
+        ):
+            raise CredentialStoreError("credential_store_corrupt")
+        data.setdefault("providers", providers)
         return data
 
     def write(self, data: dict) -> None:

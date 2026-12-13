@@ -8,7 +8,7 @@ import { useSessions } from '../hooks/useSessions'
 import { useConversation } from '../conversation/useConversation'
 import { Icon } from './Icon'
 import type { RunAction } from './RunStatus'
-import { SettingsPage } from './SettingsPage'
+import { SettingsPage, type SettingsSection } from './SettingsPage'
 import { SessionWorkspace } from './SessionWorkspace'
 import { SessionsPage } from './SessionsPage'
 import { Sidebar, type WorkspaceView } from './Sidebar'
@@ -34,7 +34,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   const [view, setView] = useState<WorkspaceView>('workspace')
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'general' | 'models'>('general')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [textSize, setTextSize] = useTextSize()
   const { providers, defaultModel, providerDetailStatus, serviceError, updateProvider, chooseDefault, loadProviderDetail } = useProviders()
   const modelChoices = availableModels(providers)
@@ -74,7 +74,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     setToast(t('providers.serviceError'))
   }, [providerError, t])
 
-  function openSettings(section: 'general' | 'models' = 'general') {
+  function openSettings(section: SettingsSection = 'general') {
     settingsTriggerRef.current = document.activeElement as HTMLElement | null
     setSettingsSection(section)
     setSettingsOpen(true)

@@ -20,6 +20,7 @@ from ginus.agent.budget import Limits
 from ginus.agent.factory import RunFactory
 from ginus.agent.graph import build_graph
 from ginus.api.routes.configuration import router as configuration_router
+from ginus.api.routes.credentials import router as credentials_router
 from ginus.api.routes.providers import router as providers_router
 from ginus.api.routes.sessions import router as sessions_router
 from ginus.api.security import ALLOWED_ORIGIN_RE, LocalGuard, load_api_token
@@ -110,6 +111,7 @@ def create_app(app_data: Path, port: int) -> FastAPI:
     protected = [Depends(guard.require_http), Depends(require_ready)]
     app.include_router(providers_router, dependencies=protected)
     app.include_router(configuration_router, dependencies=protected)
+    app.include_router(credentials_router, dependencies=protected)
     app.include_router(sessions_router, dependencies=protected)
 
     @app.get("/v1/health", dependencies=[Depends(guard.require_http)])

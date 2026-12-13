@@ -37,8 +37,11 @@ async def tools_node(state, runtime):
                     )
             except TimeoutError:
                 break
-        if result.get("ok") and result.get("source"):
-            sources.append(result["source"])
+        if result.get("ok"):
+            result_sources = result.get("sources") or []
+            if result.get("source") and not result_sources:
+                result_sources = [*result_sources, result["source"]]
+            sources.extend(result_sources)
         replies.append(_tool_message(call, name, result, context.limits))
 
     budget.add_active(started)

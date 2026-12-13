@@ -9,8 +9,9 @@ from pydantic import BaseModel
 from ginus.tools.builtin.fetch_url import fetch_url
 from ginus.tools.builtin.list_files import list_files
 from ginus.tools.builtin.read_file import read_file
+from ginus.tools.builtin.web_search import web_search
 from ginus.tools.errors import ToolResult
-from ginus.tools.schemas import FetchUrlArgs, ListFilesArgs, ReadFileArgs
+from ginus.tools.schemas import FetchUrlArgs, ListFilesArgs, ReadFileArgs, WebSearchArgs
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,15 @@ REGISTRY = {
         description=(
             "List the immediate children of a directory under an authorized root. "
             "Entries are sorted by name. Symbolic links are listed without following them."
+        ),
+    ),
+    "web_search": ToolEntry(
+        schema=WebSearchArgs,
+        impl=web_search,
+        concurrency="network",
+        description=(
+            "Search the public web with Tavily and return a concise answer. "
+            "Use this for current information, research, and finding web sources."
         ),
     ),
 }

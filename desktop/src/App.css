@@ -244,6 +244,17 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .add-model-form input:focus { border-color: var(--text); }
 .add-model-form input[aria-invalid="true"] { border-color: var(--danger); }
 .add-model-form .button-secondary { flex-shrink: 0; }
+.api-keys-block { padding-bottom: 18px; }
+.api-key-form { max-width: 560px; padding: 14px 0 0; }
+.api-key-form > label { display: block; margin-bottom: 6px; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; }
+.api-key-form .secret-input { max-width: 480px; }
+.api-key-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.api-key-saved { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); font-size: calc(12px * var(--ui-text-scale)); }
+.settings-input { width: 100%; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--ui-radius-control); background: var(--surface); font-size: calc(13px * var(--ui-text-scale)); }
+.settings-input:focus { border-color: var(--text); }
+.settings-input[aria-invalid="true"] { border-color: var(--danger); }
+.settings-secret-input { width: 100%; max-width: 560px; }
+.settings-button { flex-shrink: 0; }
 .undo-message { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 10px; border-radius: 4px; background: var(--surface-muted); font-size: calc(12px * var(--ui-text-scale)); color: var(--text-secondary); overflow-wrap: anywhere; }
 .undo-message > span { min-width: 0; }
 .undo-message button { flex-shrink: 0; }

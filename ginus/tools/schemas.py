@@ -23,3 +23,13 @@ class ListFilesArgs(StrictArguments):
     root_id: str = "workspace"
     path: str = Field(default=".", min_length=1, max_length=4096)
     limit: int = Field(default=100, ge=1, le=200)
+
+
+class WebSearchArgs(StrictArguments):
+    query: str = Field(min_length=1, max_length=1000)
+    max_results: int = Field(default=5, ge=1, le=10)
+    topic: str = Field(default="general", pattern=r"^(general|news|finance)$")
+    search_depth: str = Field(default="basic", pattern=r"^(basic|advanced|fast|ultra-fast)$")
+    time_range: str | None = Field(default=None, pattern=r"^(day|week|month|year)$")
+    include_domains: list[str] = Field(default_factory=list, max_length=20)
+    exclude_domains: list[str] = Field(default_factory=list, max_length=20)

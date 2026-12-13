@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { modelKey, validBaseUrl } from '../providers/catalog'
+import { updateCredentials } from '../api/credentials'
 import type { Provider, ProviderDetailStatus } from '../providers/types'
 import type { TextSize, ThemePreference } from '../theme'
 import { BrandMark, Icon } from './Icon'
+import { SettingsButton, SettingsInput, SettingsSecretInput } from './SettingsControls'
 
-type Section = 'general' | 'models'
+export type SettingsSection = 'general' | 'api-keys' | 'models'
 type Props = {
-  initialSection: Section
+  initialSection: SettingsSection
   theme: ThemePreference
   onThemeChange: (theme: ThemePreference) => void
   textSize: TextSize
@@ -23,14 +25,19 @@ type Props = {
 
 export function SettingsPage(props: Props) {
   const { t, i18n } = useTranslation()
-  const [section, setSection] = useState<Section>(props.initialSection)
+  const [section, setSection] = useState<SettingsSection>(props.initialSection)
+  const [tavilyKey, setTavilyKey] = useState('')
+  const [showTavilyKey, setShowTavilyKey] = useState(false)
+  const [tavilySaved, setTavilySaved] = useState(false)
+  const [tavilySaving, setTavilySaving] = useState(false)
+  const [tavilySaveError, setTavilySaveError] = useState(false)
   const [providerId, setProviderId] = useState<string | null>(null)
   const mainRef = useRef<HTMLElement>(null)
   const provider = props.providers.find((item) => item.id === providerId)
 
   useEffect(() => { mainRef.current?.focus() }, [])
 
-  function navigate(next: Section, id: string | null = null) {
+  function navigate(next: SettingsSection, id: string | null = null) {
     setSection(next)
     setProviderId(id)
     if (next === 'models' && id) props.onProviderOpen(id)
@@ -48,6 +55,7 @@ export function SettingsPage(props: Props) {
       <h2 className="rail-label">{t('settings.title')}</h2>
       <nav className="rail-nav" aria-label={t('settings.navigation')}>
         <button type="button" className={`rail-row ${section === 'general' ? 'is-current' : ''}`} title={t('settings.general')} aria-current={section === 'general' ? 'page' : undefined} onClick={() => navigate('general')}><Icon name="settings" size={15} /><span>{t('settings.general')}</span></button>
+        <button type="button" className={`rail-row ${section === 'api-keys' ? 'is-current' : ''}`} title={t('settings.apiKeys')} aria-current={section === 'api-keys' ? 'page' : undefined} onClick={() => navigate('api-keys')}><Icon name="key" size={15} /><span>{t('settings.apiKeys')}</span></button>
         <button type="button" className={`rail-row ${section === 'models' ? 'is-current' : ''}`} title={t('settings.models')} aria-current={section === 'models' ? 'page' : undefined} onClick={() => navigate('models')}><Icon name="spark" size={15} /><span>{t('settings.models')}</span></button>
       </nav>
     </aside>
@@ -81,6 +89,31 @@ export function SettingsPage(props: Props) {
             <section className="settings-block" aria-labelledby="settings-preview-heading">
               <div className="settings-block-head"><h2 id="settings-preview-heading">{t('settings.preview')}</h2></div>
               <div className="preview-sample"><strong>{t('settings.previewTitle')}</strong><p>{t('settings.previewBody')}</p></div>
+            </section>
+          </> : section === 'api-keys' ? <>
+            <header className="settings-head"><h1>{t('settings.apiKeys')}</h1><p>{t('settings.apiKeysHint')}</p></header>
+            <section className="settings-block api-keys-block" aria-labelledby="api-keys-heading">
+              <div className="settings-block-head"><h2 id="api-keys-heading">{t('settings.tavily')}</h2><p>{t('settings.tavilyHint')}</p></div>
+              <form className="api-key-form" onSubmit={async (event) => {
+                event.preventDefault()
+                if (tavilySaving) return
+                setTavilySaveError(false)
+                setTavilySaved(false)
+                setTavilySaving(true)
+                try {
+                  await updateCredentials({ webSearch: { tavily: tavilyKey } })
+                  setTavilySaved(true)
+                } catch {
+                  setTavilySaveError(true)
+                } finally {
+                  setTavilySaving(false)
+                }
+              }}>
+                <label htmlFor="tavily-api-key">{t('settings.apiKey')}</label>
+                <SettingsSecretInput id="tavily-api-key" value={tavilyKey} placeholder={t('settings.apiKeyPlaceholder')} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={tavilySaveError ? 'tavily-api-key-error' : 'tavily-api-key-hint'} visible={showTavilyKey} toggleLabel={t(showTavilyKey ? 'providers.hideKey' : 'providers.showKey')} onToggleVisibility={() => setShowTavilyKey((value) => !value)} onChange={(event) => { setTavilyKey(event.target.value); setTavilySaved(false); setTavilySaveError(false) }} />
+                {tavilySaveError ? <p id="tavily-api-key-error" className="field-error" role="alert">{t('settings.saveError')}</p> : <p id="tavily-api-key-hint" className="field-hint">{t('settings.apiKeyHint')}</p>}
+                <div className="api-key-actions"><SettingsButton type="submit" disabled={tavilySaving}>{tavilySaving ? t('settings.saving') : t('settings.saveKey')}</SettingsButton>{tavilySaved && <span className="api-key-saved" role="status"><Icon name="check" size={14} />{t('settings.saved')}</span>}</div>
+              </form>
             </section>
           </> : provider ? <ProviderEditor key={provider.id} provider={provider} defaultModel={props.defaultModel} onChange={(patch) => props.onProviderChange(provider.id, patch)} onDefaultChange={props.onDefaultChange} onBack={() => navigate('models')} /> : <>
             <header className="settings-head"><h1>{t('settings.models')}</h1><p>{t('providers.description')}</p></header>
@@ -127,8 +160,8 @@ function ProviderEditor({ provider, defaultModel, onChange, onDefaultChange, onB
     <section className="settings-block" aria-labelledby="provider-connection-heading">
       <div className="settings-block-head"><h2 id="provider-connection-heading">{t('providers.connection')}</h2><p>{t('providers.baseUrlHint')}</p></div>
       <div className="setting-field setting-field-inline"><div className="setting-copy"><label htmlFor="provider-enabled">{t('providers.enableProvider')}</label><p className="setting-hint">{t('providers.enableHint')}</p></div><input id="provider-enabled" className="switch-input" role="switch" type="checkbox" checked={provider.enabled} onChange={(event) => onChange({ enabled: event.target.checked })} /></div>
-      <div className="field"><label htmlFor="provider-base-url">{t('providers.baseUrl')}</label><input id="provider-base-url" type="url" value={provider.baseUrl} placeholder="https://api.example.com/v1" spellCheck={false} autoCapitalize="none" aria-invalid={invalidUrl || undefined} aria-describedby={invalidUrl ? 'base-url-error' : undefined} onChange={(event) => onChange({ baseUrl: event.target.value })} onBlur={() => setUrlTouched(true)} />{invalidUrl && <p id="base-url-error" className="field-error">{t('providers.invalidUrl')}</p>}</div>
-      <div className="field"><label htmlFor="provider-api-key">API Key{!provider.requiresKey && <span className="optional-label">{t('providers.optional')}</span>}</label><div className="secret-input"><input id="provider-api-key" type={showKey ? 'text' : 'password'} value={provider.apiKey} placeholder={t('providers.keyPlaceholder')} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => onChange({ apiKey: event.target.value })} /><button type="button" className="icon-button" aria-label={t(showKey ? 'providers.hideKey' : 'providers.showKey')} aria-pressed={showKey} onClick={() => setShowKey((value) => !value)}><Icon name={showKey ? 'eyeOff' : 'eye'} size={16} /></button></div><p className="field-hint">{t('providers.keyHint')}</p></div>
+      <div className="field"><label htmlFor="provider-base-url">{t('providers.baseUrl')}</label><SettingsInput id="provider-base-url" type="url" value={provider.baseUrl} placeholder="https://api.example.com/v1" spellCheck={false} autoCapitalize="none" aria-invalid={invalidUrl || undefined} aria-describedby={invalidUrl ? 'base-url-error' : undefined} onChange={(event) => onChange({ baseUrl: event.target.value })} onBlur={() => setUrlTouched(true)} />{invalidUrl && <p id="base-url-error" className="field-error">{t('providers.invalidUrl')}</p>}</div>
+      <div className="field"><label htmlFor="provider-api-key">API Key{!provider.requiresKey && <span className="optional-label">{t('providers.optional')}</span>}</label><SettingsSecretInput id="provider-api-key" value={provider.apiKey} placeholder={t('providers.keyPlaceholder')} autoComplete="off" autoCapitalize="none" spellCheck={false} visible={showKey} toggleLabel={t(showKey ? 'providers.hideKey' : 'providers.showKey')} onToggleVisibility={() => setShowKey((value) => !value)} onChange={(event) => onChange({ apiKey: event.target.value })} /><p className="field-hint">{t('providers.keyHint')}</p></div>
     </section>
     <section className="settings-block" aria-labelledby="models-heading">
       <div className="settings-block-head"><h2 id="models-heading">{t('providers.modelNames')}</h2><p>{t('providers.modelsHint')}</p></div>
@@ -139,7 +172,7 @@ function ProviderEditor({ provider, defaultModel, onChange, onDefaultChange, onB
       })}</ul> : <div className="models-empty"><p>{t('providers.noModels')}</p></div>}
       {provider.models.length > 0 && !provider.enabled && <p className="field-hint">{t('providers.enableForDefault')}</p>}
       {removed && <div className="undo-message" role="status"><span>{t('providers.removed', { name: removed.model.name })}</span><button type="button" className="text-button" disabled={provider.models.some((item) => item.name.toLocaleLowerCase() === removed.model.name.toLocaleLowerCase())} onClick={() => { const models = [...provider.models]; models.splice(removed.index, 0, removed.model); onChange({ models }); setRemoved(null) }}>{t('providers.undo')}</button></div>}
-      <form className="add-model-form" noValidate onSubmit={(event) => { event.preventDefault(); addModel() }}><label htmlFor="new-model-name">{t('providers.addModel')}</label><div><input id="new-model-name" ref={addModelRef} value={newModel} maxLength={200} autoComplete="off" spellCheck={false} placeholder={t('providers.modelPlaceholder')} aria-invalid={!!modelError || undefined} aria-describedby={modelError ? 'model-name-error' : undefined} onChange={(event) => { setNewModel(event.target.value); setModelError('') }} /><button type="submit" className="button-secondary"><Icon name="plus" size={14} />{t('providers.add')}</button></div>{modelError && <p id="model-name-error" className="field-error" role="alert">{t(modelError)}</p>}</form>
+      <form className="add-model-form" noValidate onSubmit={(event) => { event.preventDefault(); addModel() }}><label htmlFor="new-model-name">{t('providers.addModel')}</label><div><SettingsInput id="new-model-name" ref={addModelRef} value={newModel} maxLength={200} autoComplete="off" spellCheck={false} placeholder={t('providers.modelPlaceholder')} aria-invalid={!!modelError || undefined} aria-describedby={modelError ? 'model-name-error' : undefined} onChange={(event) => { setNewModel(event.target.value); setModelError('') }} /><SettingsButton type="submit"><Icon name="plus" size={14} />{t('providers.add')}</SettingsButton></div>{modelError && <p id="model-name-error" className="field-error" role="alert">{t(modelError)}</p>}</form>
     </section>
   </>
 }

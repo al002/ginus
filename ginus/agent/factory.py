@@ -23,7 +23,7 @@ from ginus.tools.files import RootHandle
 from ginus.tools.registry import REGISTRY, tool_schemas
 
 
-TOOL_SCHEMA_VERSION = 2
+TOOL_SCHEMA_VERSION = 3
 POLICY_VERSION = 2
 
 MODEL_CLASSES = {
@@ -81,6 +81,7 @@ class RunFactory:
             http=http,
             limits=self.limits,
             cancel=cancel,
+            credentials=self.credentials,
         )
         try:
             yield RunContext(

@@ -1,6 +1,6 @@
 """Stable error codes and result envelopes for read-only tools."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class ToolResult(TypedDict):
@@ -9,6 +9,7 @@ class ToolResult(TypedDict):
     source: dict | None
     truncated: bool
     error: dict | None
+    sources: NotRequired[list[dict]]
 
 
 class ToolError(Exception):

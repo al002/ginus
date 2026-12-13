@@ -64,6 +64,18 @@ class ConfigResponse(BaseModel):
     workspace_root: str
 
 
+class CredentialsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Service names are extensible within their namespace. This endpoint does
+    # not expose the provider credential namespace used by model settings.
+    web_search: dict[str, str | None] | None = None
+
+
+class CredentialsResponse(BaseModel):
+    updated: list[str]
+
+
 def _non_blank_api_key(value: SecretStr | None) -> SecretStr | None:
     if value is not None and not value.get_secret_value().strip():
         raise ValueError("API key must not be blank")
