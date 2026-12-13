@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useEffectEvent, useReducer } from 'react'
+import { useCallback, useEffect, useReducer } from 'react'
 import { cancelRun, dismissRun, resumeRun, sendMessage, subscribeSession } from '../api/conversation.ts'
 import { backendSocket } from '../api/websocket.ts'
-import { isConversationEvent } from './protocol.ts'
+import { isConversationEvent, type MessageDeltaEvent } from './protocol.ts'
 import { conversationReducer, createConversationState } from './reducer.ts'
 
 export function useConversation(sessionId: string, connected: boolean, enabled = true) {
   const [state, dispatch] = useReducer(conversationReducer, sessionId, createConversationState)
   const current = state.sessionId === sessionId ? state : createConversationState(sessionId)
   const shouldSubscribe = connected && enabled
-  const readRevision = useEffectEvent((id: string) => state.sessionId === id ? state.revision : 0)
 
   useEffect(() => {
     dispatch({ type: 'session.changed', sessionId })
@@ -17,18 +16,34 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
       return
     }
 
-    const afterSeq = readRevision(sessionId)
     let disposed = false
     dispatch({ type: 'subscribe.started' })
+
+    // Limit Markdown parsing during bursts without delaying run controls.
+    const pending: MessageDeltaEvent[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function flush() {
+      clearTimeout(timer)
+      for (const event of pending) dispatch({ type: 'message.delta', event })
+      pending.length = 0
+    }
 
     const unsubscribe = backendSocket.onEvent((raw) => {
       // The subscription ack carries the snapshot for this request.
       if (disposed || raw.type === 'session.snapshot' || !isConversationEvent(raw, sessionId)) return
-      if (raw.type === 'message.appended') dispatch({ type: 'message.appended', event: raw })
+      if (raw.type === 'message.delta') {
+        if (!pending.length) timer = setTimeout(flush, 40)
+        pending.push(raw)
+        return
+      }
+      if (raw.type === 'message.appended') {
+        flush()
+        dispatch({ type: 'message.appended', event: raw })
+      }
       if (raw.type === 'run.status') dispatch({ type: 'run.status', event: raw })
     })
 
-    subscribeSession(sessionId, afterSeq).then((event) => {
+    subscribeSession(sessionId, 0).then((event) => {
       if (!disposed) dispatch({ type: 'snapshot.received', event })
     }).catch((error: unknown) => {
       if (disposed || backendSocket.state !== 'connected') return
@@ -40,6 +55,7 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
 
     return () => {
       disposed = true
+      clearTimeout(timer)
       unsubscribe()
     }
   }, [sessionId, shouldSubscribe])
@@ -73,6 +89,7 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
     submit,
     cancel,
     resume,
+    resumeStopped: (runId: string) => resumeRun(sessionId, runId),
     dismiss,
   }
 }

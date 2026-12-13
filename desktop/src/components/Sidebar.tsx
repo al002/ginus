@@ -32,7 +32,7 @@ export function Sidebar({ sessions, activeSession, view, sidebarOpen, shortcut, 
       {sessions.length ? <ul className="schedule" aria-labelledby="recent-heading">{sessions.map((session) => <li key={session.id} className="schedule-item">
         <button type="button" className={`schedule-row ${view === 'workspace' && session.id === activeSession.id ? 'is-current' : ''}`} title={session.title || session.draft || t('layout.newSession')} aria-current={view === 'workspace' && session.id === activeSession.id ? 'page' : undefined} onClick={() => onOpenSession(session.id)}>
           <span className="schedule-title">{session.title || session.draft || t('layout.newSession')}</span>
-          <time className="schedule-time" dateTime={new Date(session.createdAt).toISOString()}>{formatScheduleTime(session.createdAt, language, yesterday)}</time>
+          <time className="schedule-time" dateTime={new Date(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt).toISOString()}>{formatScheduleTime(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt, language, yesterday)}</time>
         </button>
         <SessionActions session={session} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} />
       </li>)}</ul> : <div className="rail-empty"><p>{t('layout.noSessions')}</p><span>{t('layout.noSessionsHint')}</span></div>}

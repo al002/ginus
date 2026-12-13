@@ -2,6 +2,7 @@ import { normalizeMessage, type UiMessage } from './normalize.ts'
 import {
   isRunPhase,
   type MessageAppendedEvent,
+  type MessageDeltaEvent,
   type RunPhase,
   type RunStatusEvent,
   type ServerMessage,
@@ -24,11 +25,13 @@ export type ConversationState = {
   loading: boolean
   subscribed: boolean
   error: string | null
+  streamIndexes: Record<string, number>
 }
 
 export type ConversationAction =
   | { type: 'snapshot.received'; event: SessionSnapshotEvent }
   | { type: 'message.appended'; event: MessageAppendedEvent }
+  | { type: 'message.delta'; event: MessageDeltaEvent }
   | { type: 'run.status'; event: RunStatusEvent }
   | { type: 'subscribe.started' }
   | { type: 'subscribe.stopped' }
@@ -45,12 +48,27 @@ export function createConversationState(sessionId: string): ConversationState {
     loading: false,
     subscribed: false,
     error: null,
+    streamIndexes: {},
   }
 }
 
 function mergeMessages(state: ConversationState, incoming: ServerMessage[]) {
   if (!incoming.length) return state
 
+  // Both a reconnect snapshot and a live event can finalize a stream.
+  const finished = new Set(incoming.filter(m => m.role === 'assistant').map(m => m.run_id))
+  if (Object.keys(state.streamIndexes).length || state.messages.some(m => m.id.startsWith('stream:'))) {
+    state = {
+      ...state,
+      messages: state.messages.filter(m => !m.id.startsWith('stream:') || !finished.has(m.runId)),
+      streamIndexes: Object.fromEntries(Object.entries(state.streamIndexes).filter(([id]) => !finished.has(id))),
+    }
+  }
+
+  for (const raw of incoming) {
+    if (!raw.turn_seq || !raw.run_id) continue
+    state = { ...state, messages: state.messages.filter(m => m.runId !== raw.run_id || m.seq >= raw.seq) }
+  }
   const ids = new Set(state.messages.map((message) => message.id))
   const sequences = new Set(state.messages.map((message) => message.seq))
   const added: UiMessage[] = []
@@ -67,7 +85,7 @@ function mergeMessages(state: ConversationState, incoming: ServerMessage[]) {
   }
 
   if (!added.length) return state
-  const messages = [...state.messages, ...added].sort((a, b) => a.seq - b.seq)
+  const messages = [...state.messages, ...added].sort((a, b) => (a.turnSeq ?? a.seq) - (b.turnSeq ?? b.seq))
   return { ...state, messages, revision }
 }
 
@@ -76,7 +94,50 @@ function isTerminalPhase(phase: RunPhase): phase is TerminalRunPhase {
 }
 
 function hasRunResult(messages: UiMessage[], runId: string) {
-  return messages.some((message) => message.role === 'assistant' && message.runId === runId)
+  return messages.some((message) => message.role === 'assistant' && message.runId === runId && message.id !== `stream:${runId}`)
+}
+
+function restartStopped(state: ConversationState, runId: string): ConversationState {
+  const stopped = state.messages.find(m => m.runId === runId && m.status === 'cancelled')
+  if (!stopped) return state
+  return {
+    ...state,
+    streamIndexes: {},
+    messages: state.messages.slice(0, state.messages.indexOf(stopped) + 1).map(m => m === stopped
+      ? { ...m, id: `stream:${runId}`, text: '', status: 'partial', sources: [], error: undefined }
+      : m),
+  }
+}
+
+function appendDelta(state: ConversationState, event: MessageDeltaEvent): ConversationState {
+  const previousIndex = state.streamIndexes[event.run_id]
+  if (previousIndex !== undefined && event.index <= previousIndex) return state
+  const id = `stream:${event.run_id}`
+  if (previousIndex === undefined && hasRunResult(state.messages, event.run_id)) return state
+  const existing = state.messages.find((message) => message.id === id)
+  if (existing) {
+    return {
+      ...state,
+      streamIndexes: { ...state.streamIndexes, [event.run_id]: event.index },
+      messages: state.messages.map((message) => message.id === id
+        ? { ...message, text: message.text + event.delta }
+        : message),
+    }
+  }
+  return {
+    ...state,
+    streamIndexes: { ...state.streamIndexes, [event.run_id]: event.index },
+    messages: [...state.messages, {
+      id,
+      seq: Number.MAX_SAFE_INTEGER,
+      role: 'assistant',
+      text: event.delta,
+      runId: event.run_id,
+      status: 'partial',
+      sources: [],
+      createdAt: new Date().toISOString(),
+    }],
+  }
 }
 
 export function conversationReducer(
@@ -94,16 +155,20 @@ export function conversationReducer(
       return { ...state, loading: false, subscribed: false, error: action.message }
     case 'snapshot.received': {
       const { messages, revision, active_run } = action.event
-      const merged = mergeMessages(state, messages)
+      // A full subscription snapshot also reflects turns discarded while offline.
+      const streams = state.messages.filter(m => m.id === `stream:${active_run?.run_id}`)
+      const merged = mergeMessages(revision >= state.revision
+        ? { ...state, messages: streams, streamIndexes: streams.length ? state.streamIndexes : {} }
+        : state, messages)
       let activeRun = state.activeRun
       if (revision >= state.revision) {
         activeRun = active_run && isRunPhase(active_run.status) &&
-          !isTerminalPhase(active_run.status) && !hasRunResult(merged.messages, active_run.run_id)
+          !isTerminalPhase(active_run.status) && !hasRunResult(merged.messages.filter(m => m.status !== 'cancelled'), active_run.run_id)
           ? { runId: active_run.run_id, phase: active_run.status }
           : null
       }
       return {
-        ...merged,
+        ...(activeRun ? restartStopped(merged, activeRun.runId) : merged),
         revision: Math.max(merged.revision, revision),
         activeRun,
         loading: false,
@@ -113,13 +178,15 @@ export function conversationReducer(
     }
     case 'message.appended':
       return mergeMessages(state, [action.event.message])
+    case 'message.delta':
+      return appendDelta(state, action.event)
     case 'run.status': {
       const { phase, run_id, tool_name } = action.event
       if (isTerminalPhase(phase)) {
         return state.activeRun?.runId === run_id ? { ...state, activeRun: null } : state
       }
       return {
-        ...state,
+        ...(phase === 'running' ? restartStopped(state, run_id) : state),
         activeRun: { runId: run_id, phase, toolName: tool_name ?? undefined },
       }
     }
@@ -128,7 +195,24 @@ export function conversationReducer(
       const { runId } = action
       // Events can arrive ahead of the acknowledgement.
       const activeRun = state.activeRun ?? (hasRunResult(state.messages, runId) ? null : { runId, phase: 'running' as const })
-      return { ...state, activeRun, error: null }
+      if (hasRunResult(state.messages, runId) || state.messages.some((message) => message.id === `stream:${runId}`)) {
+        return { ...state, activeRun, error: null }
+      }
+      return {
+        ...state,
+        activeRun,
+        error: null,
+        messages: [...state.messages, {
+          id: `stream:${runId}`,
+          seq: Number.MAX_SAFE_INTEGER,
+          role: 'assistant',
+          text: '',
+          runId,
+          status: 'partial',
+          sources: [],
+          createdAt: new Date().toISOString(),
+        }],
+      }
     }
     case 'session.changed':
       return state.sessionId === action.sessionId ? state : createConversationState(action.sessionId)

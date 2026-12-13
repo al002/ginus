@@ -26,7 +26,11 @@ async def model_node(state: RunState, runtime: Runtime[RunContext]):
     started = time.monotonic()
     messages = govern_context(state["messages"], context.limits)
     try:
-        answer = await context.call_model(messages)
+        if hasattr(context.model, "astream"):
+            answer = await context.call_model_stream(messages)
+        else:
+            # Keep lightweight test doubles and older integrations compatible.
+            answer = await context.call_model(messages)
     except ModelFailure as failure:
         budget.add_active(started)
         return {

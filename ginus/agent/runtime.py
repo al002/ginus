@@ -78,3 +78,37 @@ class RunContext:
             raise
         except Exception as error:
             raise classify_model_error(error) from error
+
+    async def call_model_stream(self, messages: list) -> BaseMessage:
+        """Invoke the model while forwarding only textual output fragments."""
+        self.check_cancelled()
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise ModelFailure("active_time_exhausted")
+        timeout = asyncio.timeout(min(self.limits.model_timeout_s, remaining))
+        try:
+            async with timeout:
+                stream = self.model.astream(messages)
+                answer = None
+                async for chunk in stream:
+                    self.check_cancelled()
+                    if answer is None:
+                        answer = chunk
+                    else:
+                        answer = answer + chunk
+                    text = getattr(chunk, "text", "")
+                    if text:
+                        self.emitter.delta(text)
+                if answer is None:
+                    raise ModelFailure("provider_error")
+                return answer
+        except TimeoutError as error:
+            if timeout.expired() and time.monotonic() >= self.deadline:
+                raise ModelFailure("active_time_exhausted") from error
+            raise ModelFailure("provider_timeout", retryable=True) from error
+        except asyncio.CancelledError:
+            raise
+        except ModelFailure:
+            raise
+        except Exception as error:
+            raise classify_model_error(error) from error

@@ -87,7 +87,7 @@ class SessionRepository:
         if deletion_state is not None:
             query += " WHERE deletion_state = ?"
             parameters = (deletion_state,)
-        query += " ORDER BY created_at, session_id"
+        query += " ORDER BY updated_at DESC, session_id"
         with read_connection(self.database_path) as connection:
             rows = connection.execute(query, parameters).fetchall()
         return [self._to_session(row) for row in rows]
@@ -124,6 +124,16 @@ class SessionRepository:
                 [*values, datetime.now(UTC).isoformat(), session_id],
             ).fetchone()
             return self._to_session(row)
+
+    def touch(self, session_id: str) -> dict | None:
+        """Refresh the activity timestamp without changing session metadata."""
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute(
+                """UPDATE sessions SET updated_at = ?
+                    WHERE session_id = ? RETURNING *""",
+                (datetime.now(UTC).isoformat(), session_id),
+            ).fetchone()
+            return self._to_session(row) if row is not None else None
 
     def prepare_delete(self, session_id: str) -> dict | None:
         """Mark deleting before the caller stops tasks and removes message files."""

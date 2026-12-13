@@ -5,14 +5,15 @@ import { Composer, type ComposerProps } from './Composer'
 import { MessageList } from './MessageList'
 import { RunStatus, type RunAction } from './RunStatus'
 
-type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'runActive'> & {
+type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'runActive' | 'interrupted' | 'onCancel'> & {
   messages: UiMessage[]
   activeRun: ActiveRun | null
   runActionsDisabled: boolean
   onRunAction: (action: RunAction) => void
+  onResumeStopped?: (runId: string) => void
 }
 
-export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRunAction, ...composerProps }: SessionWorkspaceProps) {
+export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRunAction, onResumeStopped, ...composerProps }: SessionWorkspaceProps) {
   const { t } = useTranslation()
   const hasMessages = messages.length > 0
 
@@ -20,7 +21,7 @@ export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRu
     <div className="session-workspace">
       <section className="record" aria-label={t('layout.conversation')}>
         {hasMessages || composerProps.session.remote ? (
-          <MessageList messages={messages} visible={composerProps.visible} />
+          <MessageList messages={messages} visible={composerProps.visible} onResume={onResumeStopped} />
         ) : (
           <div className="welcome-scroll">
             <div className="reading-column">
@@ -31,7 +32,9 @@ export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRu
         )}
         <div className="composer-dock">
           <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
-          <Composer {...composerProps} hasMessages={hasMessages} runActive={Boolean(activeRun)} />
+          <Composer {...composerProps} hasMessages={hasMessages} runActive={!!activeRun && activeRun.phase !== 'interrupted'}
+            onCancel={runActionsDisabled || activeRun?.phase === 'cancelling' ? undefined : () => onRunAction('cancel')}
+            interrupted={activeRun?.phase === 'interrupted'} />
         </div>
       </section>
     </div>

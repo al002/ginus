@@ -20,6 +20,17 @@ def message_appended_event(session_id: str, message: dict) -> dict:
     return {"type": "message.appended", "session_id": session_id, "message": message}
 
 
+def message_delta_event(session_id: str, run_id: str, delta: str, index: int) -> dict:
+    """A transient text fragment emitted while a run is generating."""
+    return {
+        "type": "message.delta",
+        "session_id": session_id,
+        "run_id": run_id,
+        "delta": delta,
+        "index": index,
+    }
+
+
 class RunEmitter:
     """The only event outlet used by graph nodes and the service."""
 
@@ -27,6 +38,7 @@ class RunEmitter:
         self._hub = hub
         self._session_id = session_id
         self._run_id = run_id
+        self._fragments: list[str] = []
 
     def status(
         self, phase: str, *, tool_name: str | None = None, usage: dict | None = None
@@ -37,3 +49,17 @@ class RunEmitter:
                 self._session_id, self._run_id, phase, tool_name=tool_name, usage=usage
             ),
         )
+
+    def delta(self, text: str) -> None:
+        if not text:
+            return
+        index = len(self._fragments)
+        self._fragments.append(text)
+        self._hub.emit(
+            self._session_id,
+            message_delta_event(self._session_id, self._run_id, text, index),
+        )
+
+    @property
+    def streamed_text(self) -> str:
+        return "".join(self._fragments)

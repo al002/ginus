@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UiMessage } from '../conversation/normalize.ts'
 import { Icon } from './Icon.tsx'
+import { StoppedNotice } from './StoppedNotice.tsx'
 import { MessageItem } from './MessageItem.tsx'
 
 const NEAR_BOTTOM_PX = 64
 
-export function MessageList({ messages, visible }: { messages: UiMessage[]; visible: boolean }) {
+export function MessageList({ messages, visible, onResume }: { messages: UiMessage[]; visible: boolean; onResume?: (runId: string) => void }) {
   const { t } = useTranslation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -54,7 +55,19 @@ export function MessageList({ messages, visible }: { messages: UiMessage[]; visi
     <div className="record-viewport">
       <div ref={scrollRef} className="record-scroll" tabIndex={messages.length ? 0 : undefined}>
         <div ref={listRef} className="record-column" role="log" aria-label={t('layout.conversation')} aria-live="polite" aria-relevant="additions">
-          {messages.map((message) => <MessageItem key={message.id} message={message} />)}
+          {messages.map((message) => {
+            if (message.role !== 'assistant' || message.status !== 'cancelled') {
+              return <MessageItem key={message.id} message={message} />
+            }
+            const { runId } = message
+            const retry = runId && onResume ? () => onResume(runId) : undefined
+            return (
+              <Fragment key={message.id}>
+                {message.text.trim() && <MessageItem message={message} />}
+                <StoppedNotice onResume={retry} />
+              </Fragment>
+            )
+          })}
         </div>
       </div>
       {showJump && <button type="button" className="icon-button record-jump" onClick={jumpToLatest}

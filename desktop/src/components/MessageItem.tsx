@@ -30,6 +30,7 @@ export function MessageItem({ message }: { message: UiMessage }) {
   const resetCopyStatus = useRef<number>(undefined)
   const errorText = message.error && (message.error.message || t('conversation.messageError'))
   const copyText = message.text || errorText
+  const loading = message.role === 'assistant' && message.status === 'partial' && !message.text && !message.error
 
   useEffect(() => () => window.clearTimeout(resetCopyStatus.current), [])
 
@@ -48,7 +49,9 @@ export function MessageItem({ message }: { message: UiMessage }) {
   return (
     <article className={`record-entry is-${message.role}`} aria-label={t(message.role === 'user' ? 'conversation.you' : 'conversation.agent')}>
       <div className="entry-body">
-        {message.role === 'assistant'
+        {loading
+          ? <span className="message-loading" role="status" aria-label={t('conversation.run.modeling')} />
+          : message.role === 'assistant'
           ? <div className="message-markdown">
               <Markdown remarkPlugins={markdownPlugins} components={markdownComponents} skipHtml>
                 {message.text}
@@ -72,7 +75,7 @@ export function MessageItem({ message }: { message: UiMessage }) {
           </ul>
         )}
       </div>
-      <div className="entry-actions" data-copy-status={copyStatus ?? undefined}>
+      {!loading && <div className="entry-actions" data-copy-status={copyStatus ?? undefined}>
         <button type="button" className="icon-button message-copy" disabled={!copyText} onClick={() => void copyMessage()}
           aria-label={t('conversation.copy')} title={t(copyStatus === 'copied' ? 'conversation.copied' : 'conversation.copy')}>
           <Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size={16} />
@@ -80,7 +83,7 @@ export function MessageItem({ message }: { message: UiMessage }) {
         <span role="status" className={copyStatus === 'copyError' ? 'message-copy-error' : 'sr-only'}>
           {copyStatus && t(`conversation.${copyStatus}`)}
         </span>
-      </div>
+      </div>}
     </article>
   )
 }

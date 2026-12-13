@@ -64,14 +64,26 @@ class RunRepository:
         return dict(row) if row is not None else None
 
     def claim_resume(self, run_id: str) -> dict | None:
-        """interrupted → running；并发 resume 只有一个能成功。"""
+        """interrupted/cancelled → running；并发 resume 只有一个能成功。"""
         with write_transaction(self.database_path) as connection:
             row = connection.execute(
                 """UPDATE runs SET status = 'running', updated_at = ?
-                   WHERE run_id = ? AND status = 'interrupted' RETURNING *""",
+                   WHERE run_id = ? AND status IN ('interrupted', 'cancelled') RETURNING *""",
                 (_now(), run_id),
             ).fetchone()
             return dict(row) if row is not None else None
+
+    def remove_turns(self, session_id: str, message_ids: list[str]) -> list[str]:
+        with write_transaction(self.database_path) as connection:
+            deleted = []
+            for message_id in message_ids:
+                row = connection.execute(
+                    """DELETE FROM runs WHERE session_id = ? AND user_message_id = ?
+                       RETURNING run_id""", (session_id, message_id)
+                ).fetchone()
+                if row:
+                    deleted.append(row["run_id"])
+            return deleted
 
     def finish(
         self, run_id: str, status: str, error_code: str | None = None

@@ -101,7 +101,9 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .composer-manage { width: 26px; height: 26px; }
 .composer-send { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: var(--ui-radius-control); background: var(--ink); color: var(--on-ink); }
 .composer-send:hover:not(:disabled) { background: var(--ink-hover); }
-.composer-send:disabled { background: var(--surface-muted); color: var(--text-faint); }
+.composer-send:disabled:not(.is-running) { background: var(--surface-muted); color: var(--text-faint); }
+.composer-send.is-running:not(:disabled) { cursor: pointer; }
+.composer-spinner { display: block; flex: none; transform-origin: center; will-change: transform; animation: message-spin .95s linear infinite; }
 .attachment-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px; }
 .attachment-hint { margin: -2px 0 10px; font-size: calc(11px * var(--ui-text-scale)); color: var(--text-muted); }
 .attachment-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 2px 4px 2px 7px; border: 1px solid var(--border); border-radius: 4px; background: var(--inspector); color: var(--text-secondary); font-size: calc(11px * var(--ui-text-scale)); }
@@ -127,6 +129,14 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .message-copy { width: 28px; height: 28px; color: var(--text-muted); }
 .message-copy:disabled { opacity: .55; }
 .message-copy-error { color: var(--danger); font-size: calc(12px * var(--ui-text-scale)); }
+.message-loading { display: block; width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--text-secondary); border-radius: 50%; animation: message-spin .8s linear infinite; }
+@keyframes message-spin { to { transform: rotate(360deg); } }
+.stopped-notice { display: grid; justify-items: start; gap: 6px; padding: 12px 0; }
+.record-entry + .stopped-notice { padding-top: 4px; }
+.message-stopped { color: var(--text-muted); }
+.message-resume { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border: 0; border-radius: 999px; background: var(--surface-muted); color: var(--text); font: inherit; font-size: .85em; cursor: pointer; }
+.message-resume:hover { background: var(--hover); }
+.message-resume:disabled { cursor: default; opacity: .6; }
 @media (hover: hover) and (pointer: fine) {
   .record-entry.is-user:not(:hover, :focus-within) .entry-actions:not([data-copy-status]) { opacity: 0; pointer-events: none; }
 }

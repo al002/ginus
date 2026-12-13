@@ -9,30 +9,18 @@ export function RunStatus({ run, disabled, onAction }: {
   onAction: (action: RunAction) => void
 }) {
   const { t } = useTranslation()
-  if (!run) return null
-
-  const interrupted = run.phase === 'interrupted'
-  const cancelling = run.phase === 'cancelling'
-  const description = run.phase === 'tool' && run.toolName
-    ? t('conversation.run.usingTool', { name: run.toolName })
-    : t(`conversation.run.${run.phase}`)
+  if (!run || run.phase !== 'interrupted') return null
 
   return (
-    <div className="run-status">
-      <p role="status">{description}</p>
+    <div className="run-status" role="status">
+      <p>{t('conversation.run.interrupted')}</p>
       <div className="run-actions">
-        {interrupted ? <>
-          <button type="button" className="text-button" disabled={disabled} onClick={() => onAction('resume')}>
-            {t('conversation.run.resume')}
-          </button>
-          <button type="button" className="text-button" disabled={disabled} onClick={() => onAction('dismiss')}>
-            {t('conversation.run.dismiss')}
-          </button>
-        </> : (
-          <button type="button" className="text-button" disabled={disabled || cancelling} onClick={() => onAction('cancel')}>
-            {t('conversation.run.cancel')}
-          </button>
-        )}
+        <button type="button" className="text-button" disabled={disabled} onClick={() => onAction('resume')}>
+          {t('conversation.run.resume')}
+        </button>
+        <button type="button" className="text-button" disabled={disabled} onClick={() => onAction('dismiss')}>
+          {t('conversation.run.dismiss')}
+        </button>
       </div>
     </div>
   )

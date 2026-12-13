@@ -30,6 +30,7 @@ export type ServerMessage = {
   v: 1
   message_id: string
   seq: number
+  turn_seq?: number
   role: 'user' | 'assistant'
   agent_type?: SessionMode
   text?: string
@@ -54,6 +55,14 @@ export type MessageAppendedEvent = {
   message: ServerMessage
 }
 
+export type MessageDeltaEvent = {
+  type: 'message.delta'
+  session_id: string
+  run_id: string
+  delta: string
+  index: number
+}
+
 export type RunStatusEvent = {
   type: 'run.status'
   session_id: string
@@ -66,6 +75,7 @@ export type RunStatusEvent = {
 export type ConversationEvent =
   | SessionSnapshotEvent
   | MessageAppendedEvent
+  | MessageDeltaEvent
   | RunStatusEvent
 
 const runPhases = new Set<unknown>([
@@ -117,6 +127,8 @@ function isContentBlock(value: unknown): value is ContentBlock {
 function isServerMessage(value: unknown): value is ServerMessage {
   if (!isRecord(value)) return false
   const seq = value.seq
+  if (value.turn_seq !== undefined && (typeof value.turn_seq !== 'number' ||
+    !Number.isSafeInteger(value.turn_seq) || value.turn_seq <= 0)) return false
   if (
     value.v !== 1 ||
     typeof value.message_id !== 'string' ||
@@ -157,6 +169,10 @@ function hasValidPayload(value: Record<string, unknown>) {
   }
 
   if (value.type === 'message.appended') return isServerMessage(value.message)
+  if (value.type === 'message.delta') {
+    return typeof value.run_id === 'string' && typeof value.delta === 'string' &&
+      typeof value.index === 'number' && Number.isSafeInteger(value.index) && value.index >= 0
+  }
 
   if (typeof value.run_id !== 'string' || !isRunPhase(value.phase)) return false
   if (value.tool_name !== null && !isOptionalString(value.tool_name)) return false
@@ -170,7 +186,7 @@ function hasValidPayload(value: Record<string, unknown>) {
 export function isConversationEvent(value: unknown, sessionId?: string): value is ConversationEvent {
   if (!isRecord(value)) return false
   const { type, session_id } = value
-  if (type !== 'session.snapshot' && type !== 'message.appended' && type !== 'run.status') return false
+  if (type !== 'session.snapshot' && type !== 'message.appended' && type !== 'message.delta' && type !== 'run.status') return false
 
   if (typeof session_id !== 'string' || !hasValidPayload(value)) {
     console.debug('[conversation] Invalid event', type)

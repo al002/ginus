@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,8 +79,7 @@ class ConversationStore:
         cached = self._last_seq.get(session_id)
         if cached is not None:
             return cached + 1
-        tail = self.tail(session_id)
-        return 1 if tail is None else tail["seq"] + 1
+        return self.last_seq(session_id) + 1
 
     def _write_line(self, session_id: str, record: dict) -> None:
         path = self.path(session_id)
@@ -97,6 +97,34 @@ class ConversationStore:
         finally:
             os.close(fd)
 
+    def truncate_after_question(self, session_id: str, message_id: str, run_id: str) -> list[str]:
+        """Keep the original question and earlier turns, including legacy revisions."""
+        with self._lock(session_id):
+            rows = self.records(session_id)
+            index = next((i for i, row in enumerate(rows)
+                          if row["role"] == "user" and row["message_id"] == message_id), None)
+            if (index is None or index + 1 >= len(rows)
+                    or rows[index + 1].get("run_id") != run_id
+                    or rows[index + 1].get("status") != "cancelled"):
+                raise ConversationCorrupt("Missing stopped turn")
+            removed = [r["message_id"] for r in rows[index + 2:] if r["role"] == "user"]
+            path = self.path(session_id)
+            # Keep the revision monotonic even across a restart during generation.
+            rows[index]["seq"] = max(r["seq"] for r in rows) + 1
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+                name = Path(temp.name)
+            try:
+                with name.open("w", encoding="utf-8") as stream:
+                    for row in rows[:index + 1]:
+                        stream.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(name, path)
+            finally:
+                name.unlink(missing_ok=True)
+            self._last_seq[session_id] = rows[index]["seq"]
+            return removed
+
     # ---- read ----
 
     def records(self, session_id: str, after_seq: int = 0) -> list[dict]:
@@ -108,6 +136,7 @@ class ConversationStore:
         chunks = data.split(b"\n")
         trailing_partial = bool(data) and not data.endswith(b"\n")
         result = []
+        positions = {}
         for index, raw in enumerate(chunks):
             if not raw:
                 continue
@@ -117,17 +146,23 @@ class ConversationStore:
                 if trailing_partial and index == len(chunks) - 1:
                     break
                 raise ConversationCorrupt(f"line {index + 1}") from error
-            if record.get("seq", 0) > after_seq:
-                result.append(record)
-        return result
+            # A regenerated answer supersedes the stopped version in its turn.
+            if record.get("role") == "assistant" and (rid := record.get("run_id")):
+                if rid in positions:
+                    position = positions[rid]
+                    record["turn_seq"] = result[position].get("turn_seq", result[position]["seq"])
+                    result[position] = record
+                    continue
+                positions[rid] = len(result)
+            result.append(record)
+        return [record for record in result if record["seq"] > after_seq]
 
     def tail(self, session_id: str) -> dict | None:
         records = self.records(session_id)
         return records[-1] if records else None
 
     def last_seq(self, session_id: str) -> int:
-        tail = self.tail(session_id)
-        return 0 if tail is None else tail["seq"]
+        return max((row["seq"] for row in self.records(session_id)), default=0)
 
     def has_assistant(self, session_id: str, run_id: str) -> bool:
         return self.assistant_record(session_id, run_id) is not None

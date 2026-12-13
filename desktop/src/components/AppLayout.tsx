@@ -52,7 +52,11 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const sidebarButtonRef = useRef<HTMLButtonElement>(null)
-  const savedSessions = sessions.filter(isSavedSession).sort((a, b) => b.createdAt - a.createdAt)
+  const savedSessions = sessions.filter(isSavedSession).sort((a, b) => {
+    const activityA = Date.parse(a.remote?.updatedAt ?? '') || a.createdAt
+    const activityB = Date.parse(b.remote?.updatedAt ?? '') || b.createdAt
+    return activityB - activityA
+  })
   const isApple = /Mac|iPhone|iPad/.test(navigator.platform)
   const shortcut = isApple ? '⌘' : 'Ctrl '
 
@@ -126,7 +130,12 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     const sessionId = activeSession.id
     try {
       await conversation.submit(text)
-      updateSession({ draft: '' })
+      updateSession({
+        draft: '',
+        remote: activeSession.remote
+          ? { ...activeSession.remote, updatedAt: new Date().toISOString() }
+          : activeSession.remote,
+      })
     } catch (error) {
       if (error instanceof WebSocketCommandError && (error.code === 'run_busy' || error.code === 'run_open')) {
         setToast(t('conversation.runBusy'))
@@ -135,6 +144,17 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
       }
     } finally {
       finishSessionOperation(sessionId)
+    }
+  }
+
+  async function resumeStopped(runId: string) {
+    if (!conversation.subscribed || runActive || !beginSessionOperation(activeSession.id)) return
+    try {
+      await conversation.resumeStopped(runId)
+    } catch {
+      setToast(t('conversation.run.actionError'))
+    } finally {
+      finishSessionOperation(activeSession.id)
     }
   }
 
@@ -262,6 +282,9 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
       if (sidebarOpen && !window.matchMedia('(min-width: 768px)').matches) {
         setSidebarOpen(false)
         sidebarButtonRef.current?.focus()
+      } else if (!event.repeat && view === 'workspace' && conversation.activeRun && conversation.activeRun.phase !== 'interrupted') {
+        event.preventDefault()
+        void performRunAction('cancel')
       }
     }
   })
@@ -296,6 +319,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           activeRun={conversation.activeRun}
           runActionsDisabled={sessionBusy || !conversation.subscribed}
           onRunAction={performRunAction}
+          onResumeStopped={runActive || sessionBusy || !conversation.subscribed ? undefined : resumeStopped}
           visible={!settingsOpen}
           modelChoices={modelChoices}
           defaultModel={effectiveDefault}

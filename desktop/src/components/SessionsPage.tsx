@@ -24,7 +24,8 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
   const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hour12: false })
   const groups = new Map<string, Session[]>()
   for (const session of visibleSessions) {
-    const date = new Date(session.createdAt)
+    const activityAt = Date.parse(session.remote?.updatedAt ?? '') || session.createdAt
+    const date = new Date(activityAt)
     const label = date.toDateString() === today.toDateString() ? t('sessions.today')
       : date.toDateString() === yesterdayDate.toDateString() ? yesterday : dateLabel.format(date)
     const rows = groups.get(label)
@@ -47,7 +48,7 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
               {session.executionState !== 'idle'
                 ? <span className={session.executionState}>{t(`sessions.${session.executionState}`)}</span>
                 : !session.remote && <span>{t('sessions.draft')}</span>}
-              <time dateTime={new Date(session.createdAt).toISOString()}>{clock.format(session.createdAt)}</time>
+              <time dateTime={new Date(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt).toISOString()}>{clock.format(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt)}</time>
             </button>
             <SessionActions session={session} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} />
           </li>
