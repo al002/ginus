@@ -52,7 +52,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const sidebarButtonRef = useRef<HTMLButtonElement>(null)
-  const savedSessions = sessions.filter(isSavedSession)
+  const savedSessions = sessions.filter(isSavedSession).sort((a, b) => b.createdAt - a.createdAt)
   const isApple = /Mac|iPhone|iPad/.test(navigator.platform)
   const shortcut = isApple ? '⌘' : 'Ctrl '
 
@@ -285,14 +285,9 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
         </div>
         <div className="topbar-trailing">
           <ToolbarClock />
-          <span className={`connection is-${connectionState}`} role="status"><span className="connection-dot" aria-hidden="true" />{t(`connection.${connectionState}`)}</span>
         </div>
       </header>
       <main id="workspace" ref={mainRef} className="workspace-main" tabIndex={-1} aria-label={t('layout.workspace')}>
-        {connectionState !== 'connected' && <div className={`connection-banner is-${connectionState}`} role="status">
-          <span><strong>{t(`connection.${connectionState}`)}</strong><span>{t('connection.bannerHint')}</span></span>
-          <button type="button" className="text-button" onClick={reconnectService}>{t('connection.retry')}</button>
-        </div>}
         {view === 'workspace' ? <SessionWorkspace
           key={activeSession.id}
           session={activeSession}
@@ -312,7 +307,13 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
       </main>
       <footer className="statusbar">
         <span>{t('layout.version')}</span>
-        <span>{t('layout.localHint')}</span>
+        <div className="statusbar-connection">
+          <span className={`connection is-${connectionState}`} role="status">
+            <span className="connection-dot" aria-hidden="true" />
+            <span>{t(`connection.${connectionState}`)}</span>
+          </span>
+          {!connected && <button type="button" className="text-button" onClick={reconnectService}>{t('connection.retry')}</button>}
+        </div>
       </footer>
     </div>
   </div>

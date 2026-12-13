@@ -1,8 +1,7 @@
 @import "tailwindcss";
 
-/* The timetable world: chalk white, ink, hairlines and one 4px module.
-   Signal colour is reserved for live state and failure; everything else is
-   ink on paper. No remote fonts: the OS stack on every platform. */
+/* The timetable palette uses chalk white, ink and hairlines. Blue marks
+   outgoing messages and active dropdown options. */
 :root {
   --ui-text-scale: 1;
   color-scheme: light;
@@ -36,6 +35,9 @@
   --ui-radius-control: 5px;
   --ui-radius-panel: 8px;
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 14%);
+  --shadow-composer: 0 3px 10px rgb(25 30 35 / 7%);
+  --conversation-blue: #dfe8f1;
+  --on-conversation-blue: #304156;
   --motion-feedback: 120ms;
   --motion-enter: 220ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -78,6 +80,9 @@
   --selection-fg: #171716;
   --scrim: rgb(0 0 0 / 55%);
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
+  --shadow-composer: 0 3px 12px rgb(0 0 0 / 24%);
+  --conversation-blue: #303e4d;
+  --on-conversation-blue: #dce6f1;
 }
 
 @theme inline {

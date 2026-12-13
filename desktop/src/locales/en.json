@@ -20,7 +20,6 @@
     "conversation": "Conversation",
     "localSession": "Local session · not connected",
     "version": "Ginus 0.1.0",
-    "localHint": "Sessions and keys stay on this device",
     "clock": "Current time",
     "newSession": "New session",
     "allSessions": "All sessions",
@@ -33,7 +32,6 @@
     "reconnecting": "Local service disconnected · retrying",
     "disconnected": "Local service disconnected",
     "configuration-error": "Local service connection configuration error",
-    "bannerHint": "Your draft stays on this device while the service is unavailable.",
     "retry": "Reconnect"
   },
   "sessions": {
@@ -98,9 +96,13 @@
     "pendingHint": "Attachments are not supported yet. Remove them before sending."
   },
   "conversation": {
+    "jumpToLatest": "Jump to latest message",
     "youInitial": "Y",
     "you": "You",
     "agent": "Ginus",
+    "copy": "Copy message",
+    "copied": "Copied",
+    "copyError": "Could not copy the message.",
     "notConnected": "Message added to this session",
     "connectHint": "Execution has not started. You can add more details or adjust your model settings.",
     "executionPending": "Agent execution is not connected yet.",

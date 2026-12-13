@@ -10,7 +10,9 @@ const paths = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M15 4v16" /></>,
   chevron: <path d="m9 5 7 7-7 7" />,
   down: <path d="m6 9 6 6 6-6" />,
+  selectArrows: <path d="m7 9 5-5 5 5M7 15l5 5 5-5" />,
   arrow: <path d="M12 19V5m-6 6 6-6 6 6" />,
+  arrowDown: <path d="M12 5v14m-6-6 6 6 6-6" />,
   arrowRight: <path d="M5 12h14m-6-6 6 6-6 6" />,
   back: <path d="M19 12H5m6-6-6 6 6 6" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
@@ -26,6 +28,7 @@ const paths = {
   settings: <><path d="m10 3-.8 2.5-2.3 1L4.4 6l-2 3.5 1.8 1.9v2.7L2.4 16l2 3.5 2.5-.5 2.3 1L10 22h4l.8-2 2.3-1 2.5.5 2-3.5-1.8-1.9v-2.7l1.8-1.9-2-3.5-2.5.5-2.3-1L14 3z" /><circle cx="12" cy="12.5" r="3" /></>,
   more: <><circle cx="5" cy="12" r=".75" /><circle cx="12" cy="12" r=".75" /><circle cx="19" cy="12" r=".75" /></>,
   check: <path d="m5 12 4 4L19 6" />,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
 } as const
 
 export type IconName = keyof typeof paths

@@ -1,7 +1,9 @@
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { UiMessage } from '../conversation/normalize.ts'
+import { Icon } from './Icon'
 
 const markdownPlugins = [remarkGfm]
 const markdownComponents: Components = {
@@ -24,9 +26,27 @@ function sourceLink(url: string | undefined) {
 
 export function MessageItem({ message }: { message: UiMessage }) {
   const { t } = useTranslation()
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'copyError' | null>(null)
+  const resetCopyStatus = useRef<number>(undefined)
+  const errorText = message.error && (message.error.message || t('conversation.messageError'))
+  const copyText = message.text || errorText
+
+  useEffect(() => () => window.clearTimeout(resetCopyStatus.current), [])
+
+  async function copyMessage() {
+    if (!copyText) return
+    try {
+      await navigator.clipboard.writeText(copyText)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('copyError')
+    }
+    window.clearTimeout(resetCopyStatus.current)
+    resetCopyStatus.current = window.setTimeout(() => setCopyStatus(null), 2200)
+  }
+
   return (
-    <article className={`record-entry is-${message.role}`}>
-      <span className="entry-role">{t(message.role === 'user' ? 'conversation.you' : 'conversation.agent')}</span>
+    <article className={`record-entry is-${message.role}`} aria-label={t(message.role === 'user' ? 'conversation.you' : 'conversation.agent')}>
       <div className="entry-body">
         {message.role === 'assistant'
           ? <div className="message-markdown">
@@ -37,7 +57,7 @@ export function MessageItem({ message }: { message: UiMessage }) {
           : <p className="message-text">{message.text}</p>}
         {message.error && (
           <p className="message-error" role="alert" data-error-code={message.error.code}>
-            {message.error.message || t('conversation.messageError')}
+            {errorText}
           </p>
         )}
         {message.sources.length > 0 && (
@@ -51,6 +71,15 @@ export function MessageItem({ message }: { message: UiMessage }) {
             })}
           </ul>
         )}
+      </div>
+      <div className="entry-actions" data-copy-status={copyStatus ?? undefined}>
+        <button type="button" className="icon-button message-copy" disabled={!copyText} onClick={() => void copyMessage()}
+          aria-label={t('conversation.copy')} title={t(copyStatus === 'copied' ? 'conversation.copied' : 'conversation.copy')}>
+          <Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size={16} />
+        </button>
+        <span role="status" className={copyStatus === 'copyError' ? 'message-copy-error' : 'sr-only'}>
+          {copyStatus && t(`conversation.${copyStatus}`)}
+        </span>
       </div>
     </article>
   )

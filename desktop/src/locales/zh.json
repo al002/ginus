@@ -20,7 +20,6 @@
     "conversation": "对话",
     "localSession": "本地会话 · 尚未连接",
     "version": "Ginus 0.1.0",
-    "localHint": "会话与密钥只保存在本机",
     "clock": "当前时间",
     "newSession": "新建会话",
     "allSessions": "全部会话",
@@ -33,7 +32,6 @@
     "reconnecting": "本地服务未连接 · 正在重试",
     "disconnected": "本地服务未连接",
     "configuration-error": "本地服务连接配置有误",
-    "bannerHint": "服务不可用期间，草稿会保存在这台设备上。",
     "retry": "重新连接"
   },
   "sessions": {
@@ -98,9 +96,13 @@
     "pendingHint": "暂不支持发送附件，请先移除附件。"
   },
   "conversation": {
+    "jumpToLatest": "跳到最新消息",
     "youInitial": "你",
     "you": "你",
     "agent": "Ginus",
+    "copy": "复制消息",
+    "copied": "已复制",
+    "copyError": "无法复制消息。",
     "notConnected": "消息已添加到本次会话",
     "connectHint": "尚未启动执行。你可以继续补充内容，或在模型设置中调整配置。",
     "executionPending": "尚未接入 Agent 执行。",

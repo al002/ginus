@@ -15,26 +15,24 @@ type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'runActive'> & 
 export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRunAction, ...composerProps }: SessionWorkspaceProps) {
   const { t } = useTranslation()
   const hasMessages = messages.length > 0
-  const composer = <Composer {...composerProps} hasMessages={hasMessages} runActive={Boolean(activeRun)} />
 
   return (
     <div className="session-workspace">
       <section className="record" aria-label={t('layout.conversation')}>
-        {hasMessages || composerProps.session.remote ? <>
+        {hasMessages || composerProps.session.remote ? (
           <MessageList messages={messages} visible={composerProps.visible} />
-          <div className="composer-dock">
-            <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
-            {composer}
-          </div>
-        </> : (
+        ) : (
           <div className="welcome-scroll">
             <div className="reading-column">
               <h1 className="welcome-heading">{t('welcome.title')}</h1>
               <p className="welcome-lede">{t('welcome.description')}</p>
-              {composer}
             </div>
           </div>
         )}
+        <div className="composer-dock">
+          <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
+          <Composer {...composerProps} hasMessages={hasMessages} runActive={Boolean(activeRun)} />
+        </div>
       </section>
     </div>
   )

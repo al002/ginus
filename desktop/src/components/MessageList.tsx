@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UiMessage } from '../conversation/normalize.ts'
+import { Icon } from './Icon.tsx'
 import { MessageItem } from './MessageItem.tsx'
 
 const NEAR_BOTTOM_PX = 64
@@ -10,36 +11,56 @@ export function MessageList({ messages, visible }: { messages: UiMessage[]; visi
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
+  const [showJump, setShowJump] = useState(false)
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current
     const list = listRef.current
     if (!visible || !scroll || !list) return
 
+    const updateScrollState = () => {
+      if (scroll.clientHeight === 0) return
+      const distanceFromBottom = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop
+      followLatest.current = distanceFromBottom <= NEAR_BOTTOM_PX
+      setShowJump(!followLatest.current)
+    }
+
     const followMessages = () => {
       if (followLatest.current) scroll.scrollTop = scroll.scrollHeight
+      updateScrollState()
     }
 
     followMessages()
+    scroll.addEventListener('scroll', updateScrollState, { passive: true })
     const observer = new ResizeObserver(followMessages)
     observer.observe(list)
     observer.observe(scroll)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      scroll.removeEventListener('scroll', updateScrollState)
+    }
   }, [visible])
 
+  function jumpToLatest() {
+    const scroll = scrollRef.current
+    if (!scroll) return
+    scroll.scrollTop = scroll.scrollHeight
+    scroll.focus({ preventScroll: true })
+    followLatest.current = true
+    setShowJump(false)
+  }
+
   return (
-    <div
-      ref={scrollRef}
-      className="record-scroll"
-      tabIndex={messages.length ? 0 : undefined}
-      onScroll={(event) => {
-        const { scrollHeight, clientHeight, scrollTop } = event.currentTarget
-        if (clientHeight > 0) followLatest.current = scrollHeight - clientHeight - scrollTop <= NEAR_BOTTOM_PX
-      }}
-    >
-      <div ref={listRef} className="record-column" role="log" aria-label={t('layout.conversation')} aria-live="polite" aria-relevant="additions">
-        {messages.map((message) => <MessageItem key={message.id} message={message} />)}
+    <div className="record-viewport">
+      <div ref={scrollRef} className="record-scroll" tabIndex={messages.length ? 0 : undefined}>
+        <div ref={listRef} className="record-column" role="log" aria-label={t('layout.conversation')} aria-live="polite" aria-relevant="additions">
+          {messages.map((message) => <MessageItem key={message.id} message={message} />)}
+        </div>
       </div>
+      {showJump && <button type="button" className="icon-button record-jump" onClick={jumpToLatest}
+        aria-label={t('conversation.jumpToLatest')} title={t('conversation.jumpToLatest')}>
+        <Icon name="arrowDown" size={18} />
+      </button>}
     </div>
   )
 }

@@ -23,7 +23,7 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
   const dateLabel = new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric' })
   const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hour12: false })
   const groups = new Map<string, Session[]>()
-  for (const session of visibleSessions.sort((a, b) => b.createdAt - a.createdAt)) {
+  for (const session of visibleSessions) {
     const date = new Date(session.createdAt)
     const label = date.toDateString() === today.toDateString() ? t('sessions.today')
       : date.toDateString() === yesterdayDate.toDateString() ? yesterday : dateLabel.format(date)
