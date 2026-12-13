@@ -34,3 +34,15 @@ test('resume replaces the stopped answer in place without repeating the question
   } })
   assert.deepEqual(reconnected.messages.map(m => m.text), ['first', 'new reply'])
 })
+
+test('editing rewrites the question and drops the later turns before streaming', () => {
+  const question = { role: 'user', message_id: 'q', seq: 1, text: 'old' }
+  const state = conversationReducer(createConversationState('s'), { type: 'snapshot.received', event: {
+    session_id: 's', messages: [question, { ...question, message_id: 'later', seq: 2 }], revision: 2, active_run: null,
+  } })
+  const event = { session_id: 's', message: { ...question, seq: 3, text: 'edited' }, run_id: 'r' }
+  const edited = conversationReducer(state, { type: 'message.replaced', event })
+  assert.deepEqual(edited.messages.map(m => m.text), ['edited', ''])
+  assert.equal(edited.activeRun.runId, 'r')
+  assert.equal(conversationReducer(edited, { type: 'message.replaced', event }), edited)
+})

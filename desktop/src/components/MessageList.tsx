@@ -7,11 +7,12 @@ import { MessageItem } from './MessageItem.tsx'
 
 const NEAR_BOTTOM_PX = 64
 
-export function MessageList({ messages, visible, onResume }: { messages: UiMessage[]; visible: boolean; onResume?: (runId: string) => void }) {
+export function MessageList({ messages, visible, onResume, onEdit }: { onEdit?: (id: string, text: string) => void; messages: UiMessage[]; visible: boolean; onResume?: (runId: string) => void }) {
   const { t } = useTranslation()
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
+  const [editing, setEditing] = useState<string | null>(null)
   const [showJump, setShowJump] = useState(false)
 
   useLayoutEffect(() => {
@@ -57,7 +58,10 @@ export function MessageList({ messages, visible, onResume }: { messages: UiMessa
         <div ref={listRef} className="record-column" role="log" aria-label={t('layout.conversation')} aria-live="polite" aria-relevant="additions">
           {messages.map((message) => {
             if (message.role !== 'assistant' || message.status !== 'cancelled') {
-              return <MessageItem key={message.id} message={message} />
+              const key = message.id + ':' + message.seq
+              return <MessageItem key={key} message={message}
+                editing={editing === key} onEdit={onEdit}
+                setEditing={open => setEditing(open ? key : null)} />
             }
             const { runId } = message
             const retry = runId && onResume ? () => onResume(runId) : undefined

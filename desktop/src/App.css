@@ -114,6 +114,7 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 /* Conversation record */
 .record-viewport { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .record-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 40px 20px; }
+.record-scroll:focus-visible { outline: none; }
 .record-jump { position: absolute; inset-inline-start: 50%; bottom: 8px; width: 34px; height: 34px; transform: translateX(-50%); border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text); box-shadow: var(--shadow-composer); }
 .record-jump:hover { border-color: var(--border-strong); }
 @media (pointer: coarse) {
@@ -324,3 +325,9 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
   .settings-rail .settings-back span, .settings-rail .rail-label, .settings-rail .rail-row span { display: none; }
   .settings-rail .settings-back, .settings-rail .rail-row { justify-content: center; padding-inline: 4px; }
 }
+
+.message-editor { margin-block: 12px; padding: 12px; gap: 8px; border-radius: 22px; background: var(--surface-muted); }
+.message-editor textarea { width: 100%; min-height: 40px; max-height: 45vh; resize: none; padding: 0; border: 0; background: transparent; font-size: calc(15px * var(--ui-text-scale)); line-height: 1.4; field-sizing: content; }
+.message-editor .entry-actions { justify-content: flex-end; }
+.message-editor button { min-height: 36px; border-radius: 999px; padding-inline: 13px; font-size: calc(14px * var(--ui-text-scale)); }
+.message-editor .button-secondary:not(:hover) { background: transparent; border-color: var(--border); }

@@ -97,7 +97,9 @@ class ConversationStore:
         finally:
             os.close(fd)
 
-    def truncate_after_question(self, session_id: str, message_id: str, run_id: str) -> list[str]:
+    def truncate_after_question(
+        self, session_id: str, message_id: str, run_id: str, *, text: str | None = None
+    ) -> tuple[dict, list[str]]:
         """Keep the original question and earlier turns, including legacy revisions."""
         with self._lock(session_id):
             rows = self.records(session_id)
@@ -105,8 +107,10 @@ class ConversationStore:
                           if row["role"] == "user" and row["message_id"] == message_id), None)
             if (index is None or index + 1 >= len(rows)
                     or rows[index + 1].get("run_id") != run_id
-                    or rows[index + 1].get("status") != "cancelled"):
+                    or (text is None and rows[index + 1].get("status") != "cancelled")):
                 raise ConversationCorrupt("Missing stopped turn")
+            if text is not None:
+                rows[index].update(text=text, created_at=datetime.now(UTC).isoformat(timespec="milliseconds"))
             removed = [r["message_id"] for r in rows[index + 2:] if r["role"] == "user"]
             path = self.path(session_id)
             # Keep the revision monotonic even across a restart during generation.
@@ -123,7 +127,7 @@ class ConversationStore:
             finally:
                 name.unlink(missing_ok=True)
             self._last_seq[session_id] = rows[index]["seq"]
-            return removed
+            return rows[index], removed
 
     # ---- read ----
 

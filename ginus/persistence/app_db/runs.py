@@ -73,6 +73,15 @@ class RunRepository:
             ).fetchone()
             return dict(row) if row is not None else None
 
+    def claim_edit(self, run_id: str) -> dict | None:
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute(
+                """UPDATE runs SET status = 'running', updated_at = ?
+                   WHERE run_id = ? AND status IN ('completed','failed','cancelled')
+                   RETURNING *""", (_now(), run_id)
+            ).fetchone()
+            return dict(row) if row else None
+
     def remove_turns(self, session_id: str, message_ids: list[str]) -> list[str]:
         with write_transaction(self.database_path) as connection:
             deleted = []

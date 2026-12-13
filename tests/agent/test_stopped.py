@@ -53,7 +53,7 @@ def test_resume_earlier_turn_discards_later_history(tmp_path):
     for rid in (first, second):
         questions.append(store.append_user(sid, text=rid, agent_type="ask"))
         store.append_assistant(sid, run_id=rid, status="cancelled", content=[], error=None)
-    assert store.truncate_after_question(sid, questions[0]["message_id"], first) == [
+    assert store.truncate_after_question(sid, questions[0]["message_id"], first)[1] == [
         questions[1]["message_id"]
     ]
     reopened = ConversationStore(tmp_path)
@@ -61,3 +61,16 @@ def test_resume_earlier_turn_discards_later_history(tmp_path):
     assert reopened.last_seq(sid) > 4
     reopened.append_assistant(sid, run_id=first, status="complete", content=[], error=None)
     assert [row["role"] for row in reopened.records(sid)] == ["user", "assistant"]
+
+
+def test_edit_completed_question_replaces_later_messages(tmp_path):
+    sid, rid = str(uuid4()), str(uuid4())
+    store = ConversationStore(tmp_path)
+    first = store.append_user(sid, text="old", agent_type="ask")
+    store.append_assistant(sid, run_id=rid, status="complete", content=[], error=None)
+    later = store.append_user(sid, text="later", agent_type="ask")
+    edited, removed = store.truncate_after_question(sid, first["message_id"], rid, text="edited")
+    assert removed == [later["message_id"]]
+    assert edited["message_id"] == first["message_id"]
+    assert edited["text"] == "edited"
+    assert ConversationStore(tmp_path).records(sid) == [edited]

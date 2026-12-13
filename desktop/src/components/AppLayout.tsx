@@ -147,6 +147,17 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     }
   }
 
+  async function editAndSend(id: string, text: string) {
+    if (!conversation.subscribed || runActive || !beginSessionOperation(activeSession.id)) return
+    try {
+      await conversation.edit(id, text)
+    } catch {
+      setToast(t('conversation.editError'))
+    } finally {
+      finishSessionOperation(activeSession.id)
+    }
+  }
+
   async function resumeStopped(runId: string) {
     if (!conversation.subscribed || runActive || !beginSessionOperation(activeSession.id)) return
     try {
@@ -319,6 +330,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           activeRun={conversation.activeRun}
           runActionsDisabled={sessionBusy || !conversation.subscribed}
           onRunAction={performRunAction}
+          onEdit={runActive || sessionBusy || !conversation.subscribed ? undefined : editAndSend}
           onResumeStopped={runActive || sessionBusy || !conversation.subscribed ? undefined : resumeStopped}
           visible={!settingsOpen}
           modelChoices={modelChoices}

@@ -73,6 +73,19 @@ class MessageSendCommand(BaseModel):
     payload: MessageSendPayload
 
 
+class MessageEditPayload(MessageSendPayload):
+    message_id: UUID
+    revision: int = Field(gt=0)
+
+
+class MessageEditCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["message.edit"]
+    request_id: UUID
+    payload: MessageEditPayload
+
+
 class RunTargetPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

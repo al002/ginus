@@ -2,6 +2,7 @@ import { normalizeMessage, type UiMessage } from './normalize.ts'
 import {
   isRunPhase,
   type MessageAppendedEvent,
+  type MessageReplacedEvent,
   type MessageDeltaEvent,
   type RunPhase,
   type RunStatusEvent,
@@ -31,6 +32,7 @@ export type ConversationState = {
 export type ConversationAction =
   | { type: 'snapshot.received'; event: SessionSnapshotEvent }
   | { type: 'message.appended'; event: MessageAppendedEvent }
+  | { type: 'message.replaced'; event: MessageReplacedEvent }
   | { type: 'message.delta'; event: MessageDeltaEvent }
   | { type: 'run.status'; event: RunStatusEvent }
   | { type: 'subscribe.started' }
@@ -157,6 +159,7 @@ export function conversationReducer(
       const { messages, revision, active_run } = action.event
       // A full subscription snapshot also reflects turns discarded while offline.
       const streams = state.messages.filter(m => m.id === `stream:${active_run?.run_id}`)
+      if (revision < state.revision) return { ...state, loading: false, subscribed: true }
       const merged = mergeMessages(revision >= state.revision
         ? { ...state, messages: streams, streamIndexes: streams.length ? state.streamIndexes : {} }
         : state, messages)
@@ -175,6 +178,19 @@ export function conversationReducer(
         subscribed: true,
         error: null,
       }
+    }
+    case 'message.replaced': {
+      const { message, run_id } = action.event
+      if (message.seq <= state.revision) return state
+      const index = state.messages.findIndex(m => m.id === message.message_id)
+      if (index < 0) return state
+      return conversationReducer({
+        ...state,
+        messages: [...state.messages.slice(0, index), normalizeMessage(message)],
+        revision: message.seq,
+        streamIndexes: {},
+        activeRun: null,
+      }, { type: 'send.accepted', runId: run_id })
     }
     case 'message.appended':
       return mergeMessages(state, [action.event.message])

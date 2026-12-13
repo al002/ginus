@@ -310,13 +310,24 @@ class AgentService:
         self.hub.emit(sid, run_status_event(sid, rid, "cancelled"))
         return {"status": "cancelled"}
 
+    async def edit(self, *, session_id: UUID, message_id: UUID, text: str, revision: int) -> dict:
+        sid = str(session_id)
+        run = await asyncio.to_thread(self.runs.get_by_message_id, sid, str(message_id))
+        if not run:
+            raise NotFoundError("message_not_found")
+        return await self._restart(sid, run["run_id"], text=text, revision=revision)
+
     async def resume(self, *, session_id: UUID, run_id: UUID) -> dict:
-        sid, rid = str(session_id), str(run_id)
+        return await self._restart(str(session_id), str(run_id))
+
+    async def _restart(
+        self, sid: str, rid: str, *, text: str | None = None, revision: int | None = None
+    ) -> dict:
         async with self._lock(sid):
             run = await asyncio.to_thread(self.runs.get, rid)
             if run is None or run["session_id"] != sid:
                 raise NotFoundError("run_not_found")
-            regenerating = run["status"] == "cancelled"
+            regenerating = text is not None or run["status"] == "cancelled"
             if not regenerating and run["status"] != "interrupted":
                 raise ConflictError("run_not_resumable")
             task = self._tasks.get(sid)
@@ -330,17 +341,20 @@ class AgentService:
             if regenerating:
                 if await asyncio.to_thread(self.runs.get_open, sid):
                     raise ConflictError("run_open")
+                if revision is not None and revision != await asyncio.to_thread(self.conversations.last_seq, sid):
+                    raise ConflictError("conversation_changed")
                 await self.saver.adelete_thread(rid)
-            claimed = await asyncio.to_thread(self.runs.claim_resume, rid)
+            claim = self.runs.claim_edit if text is not None else self.runs.claim_resume
+            claimed = await asyncio.to_thread(claim, rid)
             if claimed is None:
                 raise ConflictError("run_not_resumable")
             if regenerating:
                 try:
-                    removed = await asyncio.to_thread(
-                        self.conversations.truncate_after_question, sid, run["user_message_id"], rid
+                    question, removed = await asyncio.to_thread(
+                        self.conversations.truncate_after_question, sid, run["user_message_id"], rid, text=text
                     )
                 except Exception:
-                    await asyncio.to_thread(self.runs.finish, rid, "cancelled")
+                    await asyncio.to_thread(self.runs.finish, rid, run["status"], run.get("error_code"))
                     raise
                 try:
                     deleted = await asyncio.to_thread(self.runs.remove_turns, sid, removed)
@@ -348,6 +362,10 @@ class AgentService:
                         await self.saver.adelete_thread(old_id)
                 except Exception:
                     logger.exception("[run] discarded turn cleanup failed session_id=%s", sid)
+                self.hub.emit(sid, {
+                    "type": "message.replaced", "session_id": sid,
+                    "message": question, "run_id": rid,
+                })
             self._cancel[rid] = asyncio.Event()
             self._tasks[sid] = asyncio.create_task(self._execute(session, claimed))
         self.hub.emit(sid, run_status_event(sid, rid, "running"))

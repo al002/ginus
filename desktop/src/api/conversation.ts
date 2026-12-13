@@ -20,6 +20,10 @@ export function sendMessage(sessionId: string, text: string) {
   }>('message.send', { session_id: sessionId, text })
 }
 
+export function editMessage(sessionId: string, messageId: string, text: string, revision: number) {
+  return backendSocket.request('message.edit', { session_id: sessionId, message_id: messageId, text, revision })
+}
+
 export function cancelRun(sessionId: string, runId: string) {
   return backendSocket.request<{ status: string }>('run.cancel', {
     session_id: sessionId,

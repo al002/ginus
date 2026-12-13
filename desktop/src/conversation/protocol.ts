@@ -55,6 +55,13 @@ export type MessageAppendedEvent = {
   message: ServerMessage
 }
 
+export type MessageReplacedEvent = {
+  type: 'message.replaced'
+  session_id: string
+  message: ServerMessage
+  run_id: string
+}
+
 export type MessageDeltaEvent = {
   type: 'message.delta'
   session_id: string
@@ -75,6 +82,7 @@ export type RunStatusEvent = {
 export type ConversationEvent =
   | SessionSnapshotEvent
   | MessageAppendedEvent
+  | MessageReplacedEvent
   | MessageDeltaEvent
   | RunStatusEvent
 
@@ -168,6 +176,9 @@ function hasValidPayload(value: Record<string, unknown>) {
     )
   }
 
+  if (value.type === 'message.replaced') {
+    return typeof value.run_id === 'string' && isServerMessage(value.message) && value.message.role === 'user'
+  }
   if (value.type === 'message.appended') return isServerMessage(value.message)
   if (value.type === 'message.delta') {
     return typeof value.run_id === 'string' && typeof value.delta === 'string' &&
@@ -186,7 +197,7 @@ function hasValidPayload(value: Record<string, unknown>) {
 export function isConversationEvent(value: unknown, sessionId?: string): value is ConversationEvent {
   if (!isRecord(value)) return false
   const { type, session_id } = value
-  if (type !== 'session.snapshot' && type !== 'message.appended' && type !== 'message.delta' && type !== 'run.status') return false
+  if (type !== 'session.snapshot' && type !== 'message.appended' && type !== 'message.replaced' && type !== 'message.delta' && type !== 'run.status') return false
 
   if (typeof session_id !== 'string' || !hasValidPayload(value)) {
     console.debug('[conversation] Invalid event', type)

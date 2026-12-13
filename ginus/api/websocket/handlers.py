@@ -7,6 +7,7 @@ from ginus.api.websocket.dispatcher import CommandDispatcher
 from ginus.api.websocket.connection import ClientConnection, SubscriptionHub
 from ginus.api.websocket.schemas import (
     DebugCommand,
+    MessageEditCommand,
     MessageSendCommand,
     PingCommand,
     RunCancelCommand,
@@ -142,6 +143,10 @@ def create_command_dispatcher(
         async def message_send(connection, command):
             await handle_message_send(connection, command, agent_service)
 
+        async def message_edit(connection, command):
+            result = await agent_service.edit(**command.payload.model_dump())
+            await _send_ack(connection, command.type, command.request_id, result)
+
         async def run_cancel(connection, command):
             await handle_run_cancel(connection, command, agent_service)
 
@@ -154,6 +159,7 @@ def create_command_dispatcher(
         async def session_subscribe(connection, command):
             await handle_session_subscribe(connection, command, agent_service, hub)
 
+        dispatcher.register("message.edit", MessageEditCommand, message_edit)
         dispatcher.register("message.send", MessageSendCommand, message_send)
         dispatcher.register("run.cancel", RunCancelCommand, run_cancel)
         dispatcher.register("run.resume", RunResumeCommand, run_resume)

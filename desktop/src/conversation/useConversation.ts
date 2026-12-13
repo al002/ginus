@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer } from 'react'
-import { cancelRun, dismissRun, resumeRun, sendMessage, subscribeSession } from '../api/conversation.ts'
+import { cancelRun, dismissRun, editMessage, resumeRun, sendMessage, subscribeSession } from '../api/conversation.ts'
 import { backendSocket } from '../api/websocket.ts'
 import { isConversationEvent, type MessageDeltaEvent } from './protocol.ts'
 import { conversationReducer, createConversationState } from './reducer.ts'
@@ -35,6 +35,10 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
         if (!pending.length) timer = setTimeout(flush, 40)
         pending.push(raw)
         return
+      }
+      if (raw.type === 'message.replaced') {
+        flush()
+        dispatch({ type: 'message.replaced', event: raw })
       }
       if (raw.type === 'message.appended') {
         flush()
@@ -87,6 +91,7 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
     loading: shouldSubscribe && current.loading,
     subscribed: shouldSubscribe && current.subscribed,
     submit,
+    edit: (id: string, text: string) => editMessage(sessionId, id, text, current.revision),
     cancel,
     resume,
     resumeStopped: (runId: string) => resumeRun(sessionId, runId),

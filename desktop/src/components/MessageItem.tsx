@@ -24,7 +24,12 @@ function sourceLink(url: string | undefined) {
   }
 }
 
-export function MessageItem({ message }: { message: UiMessage }) {
+export function MessageItem({ message, editing, onEdit, setEditing }: {
+  message: UiMessage
+  editing?: boolean
+  onEdit?: (id: string, text: string) => void
+  setEditing?: (open: boolean) => void
+}) {
   const { t } = useTranslation()
   const [copyStatus, setCopyStatus] = useState<'copied' | 'copyError' | null>(null)
   const resetCopyStatus = useRef<number>(undefined)
@@ -33,6 +38,10 @@ export function MessageItem({ message }: { message: UiMessage }) {
   const loading = message.role === 'assistant' && message.status === 'partial' && !message.text && !message.error
 
   useEffect(() => () => window.clearTimeout(resetCopyStatus.current), [])
+
+  if (editing && message.role === 'user') {
+    return <MessageEditor message={message} onEdit={onEdit} cancel={() => setEditing?.(false)} />
+  }
 
   async function copyMessage() {
     if (!copyText) return
@@ -80,10 +89,50 @@ export function MessageItem({ message }: { message: UiMessage }) {
           aria-label={t('conversation.copy')} title={t(copyStatus === 'copied' ? 'conversation.copied' : 'conversation.copy')}>
           <Icon name={copyStatus === 'copied' ? 'check' : 'copy'} size={16} />
         </button>
+        {message.role === 'user' && <button type="button" className="icon-button message-copy" disabled={!onEdit}
+          title={t('conversation.edit')} aria-label={t('conversation.edit')} onClick={() => setEditing?.(true)}>
+          <Icon name="pen" size={16} />
+        </button>}
         <span role="status" className={copyStatus === 'copyError' ? 'message-copy-error' : 'sr-only'}>
           {copyStatus && t(`conversation.${copyStatus}`)}
         </span>
       </div>}
     </article>
   )
+}
+
+function MessageEditor({ message, onEdit, cancel }: {
+  message: UiMessage
+  onEdit?: (id: string, text: string) => void
+  cancel: () => void
+}) {
+  const { t } = useTranslation()
+  const [text, setText] = useState(message.text)
+  const input = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const field = input.current
+    field?.focus()
+    field?.setSelectionRange(field.value.length, field.value.length)
+  }, [])
+  return <form className="record-entry message-editor" onSubmit={event => {
+    event.preventDefault()
+    if (text.trim()) onEdit?.(message.id, text.trim())
+  }}>
+    <textarea ref={input} value={text} rows={Math.min(10, Math.max(2, text.split('\n').length))}
+      aria-label={t('conversation.edit')} readOnly={!onEdit}
+      onChange={event => setText(event.target.value)} onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          cancel()
+        } else if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault()
+          if (!event.repeat) event.currentTarget.form?.requestSubmit()
+        }
+      }} />
+    <div className="entry-actions">
+      <button type="button" className="button-secondary" onClick={cancel}>{t('sessions.cancel')}</button>
+      <button className="button-primary" disabled={!onEdit || !text.trim()}>{t('conversation.resend')}</button>
+    </div>
+  </form>
 }
