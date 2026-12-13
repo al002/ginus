@@ -46,7 +46,7 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
               <span className="schedule-title">{session.title || session.draft || t('layout.newSession')}</span>
               {session.executionState !== 'idle'
                 ? <span className={session.executionState}>{t(`sessions.${session.executionState}`)}</span>
-                : !session.remote && !session.messages.length && <span>{t('sessions.draft')}</span>}
+                : !session.remote && <span>{t('sessions.draft')}</span>}
               <time dateTime={new Date(session.createdAt).toISOString()}>{clock.format(session.createdAt)}</time>
             </button>
             <SessionActions session={session} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} />

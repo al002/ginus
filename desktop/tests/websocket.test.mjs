@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { GinusWebSocket, WebSocketCommandError } from '../src/api/websocket.ts'
+import { backendSocket, GinusWebSocket, WebSocketCommandError } from '../src/api/websocket.ts'
+import { sendMessage, subscribeSession } from '../src/api/conversation.ts'
 
 class FakeSocket {
   static OPEN = 1
@@ -44,6 +45,31 @@ test('uses the WebSocket URL injected into the window', () => {
   const { socket } = setup()
   assert.equal(socket.url, 'ws://127.0.0.1:9876/v1/ws')
   assert.deepEqual(socket.protocols, ['ginus.v1', 'auth.test-sidecar-token'])
+})
+
+test('sends conversation payloads with Python field names and resolves their acknowledgements', async () => {
+  globalThis.window = { __GINUS_API_TOKEN__: 'test-sidecar-token' }
+  clients.push(backendSocket)
+  backendSocket.start()
+  const socket = FakeSocket.instances.at(-1)
+  socket.receive({ type: 'ready', protocol_version: 1, server_id: 'server-1' })
+
+  const subscription = subscribeSession('s1', 2)
+  const sentSubscribe = socket.sent.at(-1)
+  assert.equal(sentSubscribe.type, 'session.subscribe')
+  assert.deepEqual(sentSubscribe.payload, { session_id: 's1', after_seq: 2 })
+  const snapshot = { type: 'session.snapshot', session_id: 's1', revision: 2, messages: [], active_run: null }
+  socket.receive(snapshot)
+  socket.receive({ type: 'ack', request_id: sentSubscribe.request_id, command: sentSubscribe.type, payload: snapshot })
+  assert.deepEqual(await subscription, snapshot)
+
+  const message = sendMessage('s1', 'hello')
+  const sentMessage = socket.sent.at(-1)
+  assert.equal(sentMessage.type, 'message.send')
+  assert.deepEqual(sentMessage.payload, { session_id: 's1', text: 'hello' })
+  const accepted = { run_id: 'r1', user_message_id: 'm1', status: 'running' }
+  socket.receive({ type: 'ack', request_id: sentMessage.request_id, command: sentMessage.type, payload: accepted })
+  assert.deepEqual(await message, accepted)
 })
 
 test('matches acknowledgements and errors to requests and rejects pending requests on disconnect', async () => {
@@ -114,4 +140,6 @@ test('sends the current token again on reconnect', async () => {
   await delay(1100)
   assert.equal(client.state, 'reconnecting')
   assert.deepEqual(FakeSocket.instances.at(-1).protocols, ['ginus.v1', 'auth.new-token'])
+  FakeSocket.instances.at(-1).receive({ type: 'ready', protocol_version: 1, server_id: 'server-2' })
+  assert.equal(client.state, 'connected')
 })

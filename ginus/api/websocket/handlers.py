@@ -45,7 +45,7 @@ async def handle_ping(websocket: WebSocket, command: PingCommand) -> None:
 
 async def handle_debug_message(websocket: WebSocket, command: DebugCommand) -> None:
     message = command.payload
-    logger.info("[message] id=%s text=%r", message.message_id, message.text)
+    logger.info("[message] id=%s", message.message_id)
     await _send_ack(
         websocket,
         command.type,
@@ -99,8 +99,13 @@ async def handle_session_subscribe(
     # Register before reading the snapshot so an event published in the
     # snapshot window is delivered and can be deduplicated by its seq.
     hub.subscribe(connection, session_id)
-    snapshot = await service.snapshot(session_id, command.payload.after_seq)
+    try:
+        snapshot = await service.snapshot(session_id, command.payload.after_seq)
+    except (Exception, asyncio.CancelledError):
+        hub.unsubscribe(connection, session_id)
+        raise
     connection.send_nowait(snapshot)
+    await _send_ack(connection, command.type, command.request_id, snapshot)
 
 
 def create_command_dispatcher(

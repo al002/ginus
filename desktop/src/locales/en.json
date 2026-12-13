@@ -95,7 +95,7 @@
   "context": {
     "addFiles": "Add files",
     "remove": "Remove {{name}}",
-    "pendingHint": "Attached files stay with this draft until execution is available."
+    "pendingHint": "Attachments are not supported yet. Remove them before sending."
   },
   "conversation": {
     "youInitial": "Y",
@@ -109,6 +109,27 @@
     "agentRequired": "Choose a valid agent type first.",
     "modelRequired": "Choose an available model first.",
     "createError": "Could not create the session. Try again.",
+    "waitingForHistory": "Wait for the conversation to finish syncing before sending.",
+    "subscribeError": "Could not sync this conversation. Reopen it or reconnect to try again.",
+    "sendError": "Could not confirm that the message was sent. Your draft was kept.",
+    "runBusy": "This session already has a run in progress or awaiting recovery.",
+    "messageError": "The run could not be completed.",
+    "run": {
+      "queued": "Waiting to start…",
+      "running": "Working…",
+      "modeling": "Waiting for the model…",
+      "tool": "Using a tool…",
+      "usingTool": "Using {{name}}…",
+      "finalizing": "Finishing…",
+      "cancelling": "Cancelling…",
+      "interrupted": "This run was interrupted.",
+      "cancel": "Cancel",
+      "resume": "Resume",
+      "dismiss": "Dismiss",
+      "actionError": "Could not update this run. Try again."
+    },
+    "sources": "Sources",
+    "sourceKind": { "file": "File", "web": "Web page" },
     "retry": "Try again"
   },
   "settings": {

@@ -32,7 +32,7 @@ const path = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`
 export async function listSessions(signal?: AbortSignal): Promise<Session[]> {
   const rows = await httpApi.get<SessionResponse[]>('/v1/sessions?deletion_state=active', { signal })
   return rows.map(row => ({
-    ...metadata(row), draft: '', messages: [], attachments: [], executionState: 'idle',
+    ...metadata(row), draft: '', attachments: [], executionState: 'idle',
   }))
 }
 

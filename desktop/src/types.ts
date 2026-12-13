@@ -1,20 +1,15 @@
-export type SessionMode = 'agent' | 'ask' | 'plan'
+import type { SessionMode } from './conversation/protocol.ts'
+
+export type { SessionMode } from './conversation/protocol.ts'
 export type Attachment = { id: string; name: string; size: number }
 
 export type ExecutionState = 'idle' | 'creating'
-
-export type Message = {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-}
 
 export type Session = {
   remote?: { providerId: string; model: string; updatedAt: string }
   id: string
   title: string
   draft: string
-  messages: Message[]
   modelKey?: string
   mode: SessionMode
   attachments: Attachment[]
@@ -23,12 +18,13 @@ export type Session = {
 }
 
 export function createSession(): Session {
-  return { id: crypto.randomUUID(), title: '', draft: '', messages: [], mode: 'agent', attachments: [], createdAt: Date.now(), executionState: 'idle' }
+  return { id: crypto.randomUUID(), title: '', draft: '', mode: 'agent', attachments: [], createdAt: Date.now(), executionState: 'idle' }
 }
 
 /** Nothing the user would want to find again has been put into this session yet. */
 export function isEmptySession(session: Session) {
-  return !session.title.trim() && !session.draft.trim() && !session.attachments.length && !session.messages.length
+  return !session.remote && session.executionState === 'idle' &&
+    !session.title.trim() && !session.draft.trim() && !session.attachments.length
 }
 
 export function isSavedSession(session: Session) {
@@ -45,9 +41,7 @@ export function nextSessionTitle(currentTitle: string, draft: string) {
 
 /** Lowercased haystack used by session search. */
 export function sessionSearchText(session: Session) {
-  return [session.title, session.draft, ...session.messages.map((message) => message.content)]
-    .join('\n')
-    .toLocaleLowerCase()
+  return `${session.title}\n${session.draft}`.toLocaleLowerCase()
 }
 
 /**

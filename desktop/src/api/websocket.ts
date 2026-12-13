@@ -2,7 +2,7 @@ import { backendConfig } from './backend-config.ts'
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'configuration-error'
 export type ServerEvent = { type: string; [key: string]: unknown }
-export type ReadyEvent = ServerEvent & { type: 'ready'; protocol_version: number; server_id: string }
+export type ReadyEvent = ServerEvent & { type: 'ready'; protocol_version: 1; server_id: string }
 
 type PendingRequest = {
   command: string
@@ -149,7 +149,12 @@ export class GinusWebSocket {
         return
       }
       if (event.type === 'ready') {
-        if (socket.protocol !== 'ginus.v1' || this.state === 'connected' || event.protocol_version !== 1 || typeof event.server_id !== 'string') {
+        if (
+          socket.protocol !== 'ginus.v1' ||
+          this.state === 'connected' ||
+          event.protocol_version !== 1 ||
+          typeof event.server_id !== 'string'
+        ) {
           socket.close(4002, 'Invalid ready message')
           return
         }

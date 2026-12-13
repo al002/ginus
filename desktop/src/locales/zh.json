@@ -95,7 +95,7 @@
   "context": {
     "addFiles": "添加文件",
     "remove": "移除 {{name}}",
-    "pendingHint": "执行服务可用前，附件会保留在这份草稿中。"
+    "pendingHint": "暂不支持发送附件，请先移除附件。"
   },
   "conversation": {
     "youInitial": "你",
@@ -109,6 +109,27 @@
     "agentRequired": "请选择有效的 Agent 类型。",
     "modelRequired": "请先选择可用模型。",
     "createError": "会话创建失败，请稍后重试。",
+    "waitingForHistory": "请等待会话同步完成后再发送。",
+    "subscribeError": "会话同步失败，请重新打开会话或重新连接后再试。",
+    "sendError": "无法确认消息是否已发送，草稿已保留。",
+    "runBusy": "此会话已有任务正在执行或等待恢复。",
+    "messageError": "任务未能完成。",
+    "run": {
+      "queued": "排队中…",
+      "running": "正在执行…",
+      "modeling": "正在等待模型响应…",
+      "tool": "正在使用工具…",
+      "usingTool": "正在使用 {{name}}…",
+      "finalizing": "正在整理结果…",
+      "cancelling": "正在取消…",
+      "interrupted": "此任务已中断。",
+      "cancel": "取消",
+      "resume": "恢复",
+      "dismiss": "放弃",
+      "actionError": "无法更新任务状态，请重试。"
+    },
+    "sources": "来源",
+    "sourceKind": { "file": "文件", "web": "网页" },
     "retry": "再试一次"
   },
   "settings": {

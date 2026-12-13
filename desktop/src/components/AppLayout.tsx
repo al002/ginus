@@ -5,15 +5,19 @@ import { availableModels } from '../providers/catalog'
 import { useProviders } from '../providers/useProviders'
 import { isSavedSession, nextSessionTitle, type Session } from '../types'
 import { useSessions } from '../hooks/useSessions'
+import { useConversation } from '../conversation/useConversation'
 import { Icon } from './Icon'
+import type { RunAction } from './RunStatus'
 import { SettingsPage } from './SettingsPage'
 import { SessionWorkspace } from './SessionWorkspace'
 import { SessionsPage } from './SessionsPage'
 import { Sidebar, type WorkspaceView } from './Sidebar'
 import { ToolbarClock } from './ToolbarClock'
 import { persistSession } from '../api/sessions'
-import { backendSocket, type ConnectionState } from '../api/websocket'
+import { backendSocket, WebSocketCommandError, type ConnectionState } from '../api/websocket'
 import { Toast } from './Toast'
+
+type PendingFirstSend = { sessionId: string; text: string }
 
 export function AppLayout({ theme, onThemeChange, connectionState }: {
   theme: ThemePreference
@@ -22,7 +26,11 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
 }) {
   const { t } = useTranslation()
   const [toast, setToast] = useState<string | null>(null)
-  const { sessions, activeSession, updateSession, newSession: startNewSession, openSession: selectSession, renameSession, deleteSession } = useSessions(connectionState === 'connected', key => setToast(t(key)))
+  const connected = connectionState === 'connected'
+  const { sessions, activeSession, updateSession, newSession: startNewSession, openSession: selectSession, renameSession, deleteSession } = useSessions(connected, key => setToast(t(key)))
+  const inFlight = useRef(new Set<string>())
+  const [busySessionIds, setBusySessionIds] = useState<ReadonlySet<string>>(() => new Set())
+  const firstSend = useRef<PendingFirstSend | null>(null)
   const [view, setView] = useState<WorkspaceView>('workspace')
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -31,6 +39,9 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   const { providers, defaultModel, providerDetailStatus, serviceError, updateProvider, chooseDefault, loadProviderDetail } = useProviders()
   const modelChoices = availableModels(providers)
   const remote = activeSession.remote
+  const conversation = useConversation(activeSession.id, connected, Boolean(remote))
+  const runActive = Boolean(conversation.activeRun)
+  const sessionBusy = busySessionIds.has(activeSession.id)
   const savedChoice = remote && modelChoices.find(choice => choice.model.name === remote.model &&
     providers.some(provider => provider.id === choice.providerId && provider.providerId === remote.providerId))
   const effectiveDefault = remote ? savedChoice?.key ?? null : defaultModel
@@ -99,46 +110,108 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     requestAnimationFrame(() => focusSearch ? searchRef.current?.focus() : mainRef.current?.focus())
   }
 
+  function beginSessionOperation(sessionId: string) {
+    if (inFlight.current.has(sessionId)) return false
+    inFlight.current.add(sessionId)
+    setBusySessionIds(new Set(inFlight.current))
+    return true
+  }
+
+  function finishSessionOperation(sessionId: string) {
+    inFlight.current.delete(sessionId)
+    setBusySessionIds(new Set(inFlight.current))
+  }
+
+  async function sendDraft(text: string) {
+    const sessionId = activeSession.id
+    try {
+      await conversation.submit(text)
+      updateSession({ draft: '' })
+    } catch (error) {
+      if (error instanceof WebSocketCommandError && (error.code === 'run_busy' || error.code === 'run_open')) {
+        setToast(t('conversation.runBusy'))
+      } else {
+        setToast(t(backendSocket.state === 'connected' ? 'conversation.sendError' : 'conversation.waitingForService'))
+      }
+    } finally {
+      finishSessionOperation(sessionId)
+    }
+  }
+
+  const sendFirstWhenSubscribed = useEffectEvent(() => {
+    const pending = firstSend.current
+    if (!pending) return
+
+    const isCurrent = pending.sessionId === activeSession.id
+    if (isCurrent && connected && !conversation.error && !conversation.subscribed) return
+
+    firstSend.current = null
+    if (isCurrent && connected && conversation.subscribed && !runActive) {
+      void sendDraft(pending.text)
+      return
+    }
+
+    finishSessionOperation(pending.sessionId)
+    if (!isCurrent) return
+    if (!connected) setToast(t('conversation.waitingForService'))
+    else if (runActive) setToast(t('conversation.runBusy'))
+    else setToast(t('conversation.subscribeError'))
+  })
+
+  useEffect(() => {
+    sendFirstWhenSubscribed()
+  }, [activeSession.id, connected, conversation.error, conversation.subscribed, runActive])
+
   async function submitSession() {
-    const message = activeSession.draft.trim()
-    if (!message || activeSession.executionState === 'creating') return
-    if (!['agent', 'ask', 'plan'].includes(activeSession.mode)) {
+    const { id: sessionId, draft, mode, attachments, executionState } = activeSession
+    const text = draft.trim()
+    if (!text || executionState === 'creating' || runActive || inFlight.current.has(sessionId)) return
+    if (attachments.length) {
+      setToast(t('context.pendingHint'))
+      return
+    }
+    if (!['agent', 'ask', 'plan'].includes(mode)) {
       setToast(t('conversation.agentRequired'))
       return
     }
-    const choice = modelChoices.find(item => item.key === (activeSession.modelKey ?? effectiveDefault))
-    const provider = choice && providers.find((item) => item.id === choice.providerId)
-    const providerId = provider?.providerId
+    const choice = remote ? savedChoice : modelChoices.find(item => item.key === (activeSession.modelKey ?? effectiveDefault))
+    const providerId = choice && providers.find(item => item.id === choice.providerId)?.providerId
     if (!choice?.model.name || !providerId) {
       setToast(t('conversation.modelRequired'))
       return
     }
-    if (connectionState !== 'connected') {
+    if (!connected) {
       setToast(t('conversation.waitingForService'))
       return
     }
+    if (remote && !conversation.subscribed) {
+      setToast(t(conversation.error ? 'conversation.subscribeError' : 'conversation.waitingForHistory'))
+      return
+    }
 
+    if (!beginSessionOperation(sessionId)) return
+    if (remote) {
+      await sendDraft(text)
+      return
+    }
+
+    const pending = { sessionId, text }
+    firstSend.current = pending
+    updateSession({ executionState: 'creating' })
     try {
-      let saved
-      if (!remote) {
-        updateSession({ executionState: 'creating' })
-        saved = await persistSession({
-          session_id: activeSession.id,
-          agent_type: activeSession.mode,
-          provider_id: providerId,
-          model: choice.model.name,
-          title: nextSessionTitle(activeSession.title, message),
-        })
-      }
-      updateSession({
-        ...saved,
-        draft: '',
-        attachments: [],
-        executionState: 'idle',
-        messages: [...activeSession.messages, { id: crypto.randomUUID(), role: 'user', content: message }],
+      const saved = await persistSession({
+        session_id: sessionId,
+        agent_type: mode,
+        provider_id: providerId,
+        model: choice.model.name,
+        title: nextSessionTitle(activeSession.title, text),
       })
+      updateSession({ ...saved, executionState: 'idle' })
     } catch {
       updateSession({ executionState: 'idle' })
+      if (firstSend.current !== pending) return
+      firstSend.current = null
+      finishSessionOperation(sessionId)
       setToast(t('conversation.createError'))
     }
   }
@@ -147,14 +220,35 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     backendSocket.reconnect()
   }
 
+  async function performRunAction(action: RunAction) {
+    const { id } = activeSession
+    const run = conversation.activeRun
+    if (!conversation.subscribed || !run || run.phase === 'cancelling' || !beginSessionOperation(id)) return
+
+    try {
+      await conversation[action]()
+    } catch {
+      setToast(t(backendSocket.state === 'connected' ? 'conversation.run.actionError' : 'conversation.waitingForService'))
+    } finally {
+      finishSessionOperation(id)
+    }
+  }
+
   async function renameSessionWithToast(session: Session, title: string) {
-    if (session.executionState === 'creating') return
+    if (session.executionState === 'creating' || inFlight.current.has(session.id)) return
     try { await renameSession(session, title) } catch { setToast(t('sessions.saveError')) }
   }
 
   async function deleteSessionWithToast(session: Session) {
-    if (session.executionState === 'creating') return
-    try { await deleteSession(session) } catch { setToast(t('sessions.deleteError')) }
+    if (session.executionState === 'creating' || !beginSessionOperation(session.id)) return
+    try {
+      // The service blocks new runs and waits for the current run to stop before deleting.
+      await deleteSession(session)
+    } catch {
+      setToast(t('sessions.deleteError'))
+    } finally {
+      finishSessionOperation(session.id)
+    }
   }
 
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
@@ -199,7 +293,22 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           <span><strong>{t(`connection.${connectionState}`)}</strong><span>{t('connection.bannerHint')}</span></span>
           <button type="button" className="text-button" onClick={reconnectService}>{t('connection.retry')}</button>
         </div>}
-        {view === 'workspace' ? <SessionWorkspace key={activeSession.id} session={activeSession} visible={!settingsOpen} modelChoices={modelChoices} defaultModel={effectiveDefault} onUpdate={updateSession} onSubmit={submitSession} onSettings={() => openSettings('models')} composerRef={composerRef} /> : <SessionsPage onRenameSession={renameSessionWithToast} onDeleteSession={deleteSessionWithToast} sessions={savedSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
+        {view === 'workspace' ? <SessionWorkspace
+          key={activeSession.id}
+          session={activeSession}
+          messages={conversation.messages}
+          busy={sessionBusy}
+          activeRun={conversation.activeRun}
+          runActionsDisabled={sessionBusy || !conversation.subscribed}
+          onRunAction={performRunAction}
+          visible={!settingsOpen}
+          modelChoices={modelChoices}
+          defaultModel={effectiveDefault}
+          onUpdate={updateSession}
+          onSubmit={submitSession}
+          onSettings={() => openSettings('models')}
+          composerRef={composerRef}
+        /> : <SessionsPage onRenameSession={renameSessionWithToast} onDeleteSession={deleteSessionWithToast} sessions={savedSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
       </main>
       <footer className="statusbar">
         <span>{t('layout.version')}</span>

@@ -353,6 +353,7 @@ class AgentService:
         try:
             await self.stop_session(sid)
             await asyncio.to_thread(self.sessions.delete, sid)
+            self.hub.remove_session(sid)
         finally:
             self._stopping.discard(sid)
 
@@ -378,16 +379,20 @@ class AgentService:
         )
         revision = await asyncio.to_thread(self.conversations.last_seq, session_id)
         open_run = await asyncio.to_thread(self.runs.get_open, session_id)
+        active_run = None
+        if open_run is not None:
+            run_id = open_run["run_id"]
+            status = open_run["status"]
+            signal = self._cancel.get(run_id)
+            if status == "running" and signal is not None and signal.is_set():
+                status = "cancelling"
+            active_run = {"run_id": run_id, "status": status}
         return {
             "type": "session.snapshot",
             "session_id": session_id,
             "revision": revision,
             "messages": records,
-            "active_run": (
-                None
-                if open_run is None
-                else {"run_id": open_run["run_id"], "status": open_run["status"]}
-            ),
+            "active_run": active_run,
         }
 
     async def reconcile(self) -> None:

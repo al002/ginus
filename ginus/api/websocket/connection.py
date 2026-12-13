@@ -56,14 +56,19 @@ class SubscriptionHub:
     def subscribe(self, connection: ClientConnection, session_id: str) -> None:
         self._subs.setdefault(session_id, set()).add(connection)
 
-    def remove(self, connection: ClientConnection) -> None:
-        empty = []
-        for session_id, members in self._subs.items():
+    def unsubscribe(self, connection: ClientConnection, session_id: str) -> None:
+        members = self._subs.get(session_id)
+        if members is not None:
             members.discard(connection)
             if not members:
-                empty.append(session_id)
-        for session_id in empty:
-            del self._subs[session_id]
+                self.remove_session(session_id)
+
+    def remove_session(self, session_id: str) -> None:
+        self._subs.pop(session_id, None)
+
+    def remove(self, connection: ClientConnection) -> None:
+        for session_id in tuple(self._subs):
+            self.unsubscribe(connection, session_id)
 
     def emit(self, session_id: str, event: dict) -> None:
         for connection in tuple(self._subs.get(session_id, ())):

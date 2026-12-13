@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react'
+import { readPreference, writePreference } from './preferences'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 const storageKey = 'ginus.theme'
 
 function savedTheme(): ThemePreference {
-  try {
-    const saved = localStorage.getItem(storageKey)
-    if (saved === 'light' || saved === 'dark') return saved
-  } catch {
-    // System appearance remains available when storage is restricted.
-  }
-  return 'system'
+  const saved = readPreference(storageKey)
+  return saved === 'light' || saved === 'dark' ? saved : 'system'
 }
 
 function applyTheme(preference: ThemePreference) {
@@ -33,12 +29,7 @@ export function useTheme() {
     const update = () => applyTheme(preference)
     update()
     media.addEventListener('change', update)
-    try {
-      // TODO(preferences): synchronize appearance with backend configuration.
-      localStorage.setItem(storageKey, preference)
-    } catch {
-      // Appearance changes still work without persistent storage.
-    }
+    writePreference(storageKey, preference)
     return () => media.removeEventListener('change', update)
   }, [preference])
 
@@ -50,13 +41,8 @@ const textSizeStorageKey = 'ginus.textSize'
 const textScales: Record<TextSize, string> = { small: '0.93', standard: '1', large: '1.15' }
 
 function savedTextSize(): TextSize {
-  try {
-    const value = localStorage.getItem(textSizeStorageKey)
-    if (value === 'small' || value === 'large') return value
-  } catch {
-    // Standard size is available without persistent storage.
-  }
-  return 'standard'
+  const saved = readPreference(textSizeStorageKey)
+  return saved === 'small' || saved === 'large' ? saved : 'standard'
 }
 
 function applyTextSize(size: TextSize) {
@@ -67,12 +53,7 @@ export function useTextSize() {
   const [size, setSize] = useState<TextSize>(savedTextSize)
   useEffect(() => {
     applyTextSize(size)
-    try {
-      // TODO(preferences): synchronize text size with backend configuration.
-      localStorage.setItem(textSizeStorageKey, size)
-    } catch {
-      // Text size still updates when storage is unavailable.
-    }
+    writePreference(textSizeStorageKey, size)
   }, [size])
   return [size, setSize] as const
 }

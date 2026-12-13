@@ -23,7 +23,7 @@ export function Sidebar({ sessions, activeSession, view, sidebarOpen, shortcut, 
   return <aside id="app-sidebar" className="rail" inert={!sidebarOpen} aria-label={t('layout.navigation')}>
     <header className="rail-brand"><BrandMark size={24} /><strong>Ginus</strong><span className="rail-edition">{t('layout.desktop')}</span></header>
     <nav className="rail-nav" aria-label={t('layout.navigation')}>
-      <button type="button" className={`rail-row rail-row-primary ${view === 'workspace' && !activeSession.remote && !activeSession.messages.length ? 'is-current' : ''}`} onClick={onNewSession}><Icon name="plus" size={15} /><span>{t('layout.newSession')}</span></button>
+      <button type="button" className={`rail-row rail-row-primary ${view === 'workspace' && !activeSession.remote ? 'is-current' : ''}`} onClick={onNewSession}><Icon name="plus" size={15} /><span>{t('layout.newSession')}</span></button>
       <button type="button" className="rail-row" onClick={onSearch}><Icon name="search" size={15} /><span>{t('layout.search')}</span><kbd>{shortcut}K</kbd></button>
       <button type="button" className={`rail-row ${view === 'sessions' ? 'is-current' : ''}`} aria-current={view === 'sessions' ? 'page' : undefined} onClick={onShowSessions}><Icon name="sessions" size={15} /><span>{t('layout.allSessions')}</span>{sessions.length > 0 && <span className="rail-count">{sessions.length}</span>}</button>
     </nav>

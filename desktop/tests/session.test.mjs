@@ -24,8 +24,8 @@ test('the title comes from the first draft line and is bounded', () => {
   assert.equal(nextSessionTitle('  padded  ', 'ignored'), 'padded')
 })
 
-test('search covers content inside structured messages', () => {
-  const session = { ...createSession(), title: 'Alpha', messages: [{ id: 'm', role: 'user', content: 'Beta' }] }
+test('search covers the session title and draft', () => {
+  const session = { ...createSession(), title: 'Alpha', draft: 'Beta' }
   assert.equal(sessionSearchText(session).includes('alpha'), true)
   assert.equal(sessionSearchText(session).includes('beta'), true)
 })
