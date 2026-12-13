@@ -39,7 +39,6 @@ export function Sidebar({ sessions, activeSession, view, sidebarOpen, shortcut, 
     </div>
     <footer className="rail-foot">
       <button type="button" className="rail-row" onClick={onOpenSettings}><Icon name="settings" size={15} /><span>{t('layout.settings')}</span></button>
-      <div className="rail-identity"><span className="identity-mark">G</span><span className="identity-copy"><strong>{t('layout.personalWorkspace')}</strong><span>{t('layout.localWorkspace')}</span></span></div>
     </footer>
   </aside>
 }

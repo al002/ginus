@@ -44,7 +44,7 @@ export function useProviders() {
       const latest = stateRef.current.providers.find((item) => item.id === provider.id) ?? provider
       try {
         const detail = await saveProvider(latest)
-        dispatch({ type: 'saved', id: latest.id, detail })
+        dispatch({ type: 'saved', submitted: latest, detail })
       } catch {
         // Keep the optimistic editor state, but expose the failed persistence
         // through the existing provider detail status when the editor is open.

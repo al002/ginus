@@ -42,12 +42,7 @@
 .rail-empty { padding: 10px 8px; }
 .rail-empty p { font-size: calc(12px * var(--ui-text-scale)); color: var(--text-secondary); }
 .rail-empty span { display: block; margin-top: 4px; max-width: 180px; font-size: calc(11.5px * var(--ui-text-scale)); line-height: 1.6; color: var(--text-muted); }
-.rail-foot { margin-top: auto; padding-top: 10px; display: grid; gap: 4px; }
-.rail-identity { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px; }
-.identity-mark { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; border: 1px solid var(--border-strong); border-radius: 6px; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; }
-.identity-copy { min-width: 0; display: grid; gap: 1px; }
-.identity-copy strong { font-size: calc(12px * var(--ui-text-scale)); font-weight: 550; }
-.identity-copy span { font-size: calc(11px * var(--ui-text-scale)); color: var(--text-muted); }
+.rail-foot { margin-top: auto; padding-top: 10px; }
 
 /* Main shell */
 .shell-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }

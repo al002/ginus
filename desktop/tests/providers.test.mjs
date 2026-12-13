@@ -81,6 +81,19 @@ test('local edits made while a detail request is in flight win over the response
   assert.equal(next.providerDetailStatus.openai, 'loaded')
 })
 
+test('auto-save preserves the typed URL when the server adds a trailing slash', () => {
+  const state = providerReducer(seededState(), { type: 'update', id: 'openai', patch: { baseUrl: 'https://proxy.example.com' } })
+  const submitted = state.providers[0]
+  const action = { type: 'saved', submitted, detail: { ...openaiDetail, base_url: 'https://proxy.example.com/' } }
+
+  const saved = providerReducer(state, action).providers[0]
+  assert.equal(saved.baseUrl, 'https://proxy.example.com')
+  assert.equal(saved.providerId, 'uuid-openai')
+
+  const edited = providerReducer(state, { type: 'update', id: 'openai', patch: { baseUrl: 'https://proxy.example.com/v1' } })
+  assert.equal(providerReducer(edited, action).providers[0].baseUrl, 'https://proxy.example.com/v1')
+})
+
 test('detail for an unknown provider only records status', () => {
   const state = seededState()
   const next = providerReducer(state, { type: 'detail-loaded', id: 'ghost', detail: openaiDetail, dirty: false })

@@ -9,7 +9,7 @@ export type ProviderState = {
 
 export type ProviderAction =
   | { type: 'loaded'; details: ProviderResponse[] }
-  | { type: 'saved'; id: string; detail: ProviderResponse }
+  | { type: 'saved'; submitted: Provider; detail: ProviderResponse }
   | { type: 'update'; id: string; patch: Partial<Provider> }
   | { type: 'default'; key: string }
   | { type: 'detail-loading'; id: string }
@@ -37,7 +37,18 @@ export function providerReducer(state: ProviderState, action: ProviderAction): P
     return { ...state, providers, defaultModel: selectableDefault(providers, state.defaultModel) }
   }
   if (action.type === 'saved') {
-    const providers = state.providers.map((provider) => provider.id === action.id ? mergeProvider(provider, action.detail) : provider)
+    const { submitted, detail } = action
+    const providers = state.providers.map((provider) => {
+      if (provider.id !== submitted.id) return provider
+      return {
+        ...provider,
+        providerId: detail.provider_id,
+        name: detail.name,
+        // Keep the typed URL even when the server adds a trailing slash.
+        enabled: provider.enabled === submitted.enabled ? detail.enabled : provider.enabled,
+        models: provider.models === submitted.models ? mergeModels(provider, detail) : provider.models,
+      }
+    })
     return { ...state, providers, defaultModel: selectableDefault(providers, state.defaultModel) }
   }
   if (action.type === 'detail-loading' || action.type === 'detail-not-found' || action.type === 'detail-error') {
@@ -51,17 +62,12 @@ export function providerReducer(state: ProviderState, action: ProviderAction): P
     // Local edits made while the request was in flight are newer than the
     // response; do not let a slow read overwrite what the user just typed.
     if (action.dirty) return { ...state, providerDetailStatus: status }
-    const existingModels = new Map(current.models.map((model) => [model.name, model.id]))
     const providers = state.providers.map((provider) => provider.id === action.id ? {
       ...provider,
       providerId: action.detail.provider_id,
       baseUrl: action.detail.base_url,
       enabled: action.detail.enabled,
-      models: action.detail.models.map((model) => ({
-        id: existingModels.get(model.name) ?? `${action.id}:${model.name}`,
-        name: model.name,
-        enabled: model.enabled,
-      })),
+      models: mergeModels(provider, action.detail),
     } : provider)
     return {
       ...state,
@@ -80,15 +86,19 @@ export function providerReducer(state: ProviderState, action: ProviderAction): P
 }
 
 function mergeProvider(provider: ProviderState['providers'][number], detail: ProviderResponse) {
-  const existingModels = new Map(provider.models.map((model) => [model.name, model.id]))
   return {
     ...provider,
     providerId: detail.provider_id,
     name: detail.name,
     baseUrl: detail.base_url,
     enabled: detail.enabled,
-    models: detail.models.map((model) => ({ id: existingModels.get(model.name) ?? `${provider.id}:${model.name}`, name: model.name, enabled: model.enabled })),
+    models: mergeModels(provider, detail),
   }
+}
+
+function mergeModels(provider: Provider, detail: ProviderResponse) {
+  const existingModels = new Map(provider.models.map((model) => [model.name, model.id]))
+  return detail.models.map((model) => ({ id: existingModels.get(model.name) ?? `${provider.id}:${model.name}`, name: model.name, enabled: model.enabled }))
 }
 
 function createBackendProvider(detail: ProviderResponse): ProviderState['providers'][number] {
