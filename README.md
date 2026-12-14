@@ -4,7 +4,7 @@
 
 Ginus is a personal AI agent that plans and completes multi-step tasks across local files, web sources, applications, and connected tools. 
 
-![Ginus conversation workspace](docs/screenshots/conversation.png)
+![Ginus conversation workspace](docs/screenshots/workspace.png)
 
 ## Product capabilities
 
@@ -15,8 +15,6 @@ Ginus is a personal AI agent that plans and completes multi-step tasks across lo
 - **Permission-scoped access** with workspace roots, session roots, approval flows, and immediate revocation
 - **Provider-neutral model layer** with support for OpenAI-compatible endpoints and additional providers
 - **Extensible execution** with retrieval, memory, scheduled tasks, multimodal inputs, and sub-agents
-
-![Workspace and permissions](docs/screenshots/workspace.png)
 
 ## Architecture
 
