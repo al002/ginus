@@ -1,8 +1,8 @@
 # Ginus
 
-> A local-first desktop AI agent for research, knowledge work, and cross-tool execution.
+> A local-first desktop AI agent for research, knowledge work, cross-tool execution, and configurable task automation.
 
-Ginus is a personal AI agent that plans and completes multi-step tasks across local files, web sources, applications, and connected tools. 
+Ginus is a personal AI agent that plans and completes multi-step tasks with configurable automation across local files, web sources, applications, and connected tools. 
 
 ![Ginus conversation workspace](docs/screenshots/workspace.png)
 
