@@ -4,10 +4,8 @@ import hashlib
 import stat
 
 from ginus.tools.errors import ToolError, ToolResult, ok_result
-from ginus.tools.files import resolve_within
+from ginus.tools.files import MAX_FILE_BYTES, resolve_within
 from ginus.tools.schemas import ReadFileArgs
-
-MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 def read_file(args: ReadFileArgs, runtime) -> ToolResult:

@@ -20,11 +20,11 @@ from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.tools.dispatcher import ToolDispatcher
 from ginus.tools.errors import ToolError
 from ginus.tools.files import RootHandle
-from ginus.tools.registry import REGISTRY, tool_schemas
+from ginus.tools.registry import registry_for, tool_schemas
 
 
-TOOL_SCHEMA_VERSION = 3
-POLICY_VERSION = 2
+TOOL_SCHEMA_VERSION = 4
+POLICY_VERSION = 3
 
 MODEL_CLASSES = {
     "openai": ChatOpenAI,
@@ -64,11 +64,12 @@ class RunFactory:
             roots=roots,
         )
 
+        registry = registry_for(session["agent_type"])
         model = self._model(
             provider=provider,
             model_name=session["model"],
             api_key=api_key,
-        ).bind_tools(tool_schemas())
+        ).bind_tools(tool_schemas(registry))
         http = httpx.AsyncClient(
             follow_redirects=False,
             trust_env=False,
@@ -76,7 +77,7 @@ class RunFactory:
             headers={"User-Agent": "ginus/0.1"},
         )
         dispatcher = ToolDispatcher(
-            registry=REGISTRY,
+            registry=registry,
             roots=roots,
             http=http,
             limits=self.limits,

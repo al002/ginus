@@ -1,1 +1,1 @@
-"""Built-in read-only tool implementations."""
+"""Built-in tool implementations."""

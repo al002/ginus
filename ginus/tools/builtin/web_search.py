@@ -33,7 +33,6 @@ async def web_search(args: WebSearchArgs, runtime) -> ToolResult:
             include_raw_content=False,
         )
         response = await tool.ainvoke({"query": args.query})
-        logger.info(f"[tool:web_search] query {args.query}, response: {response}")
     except asyncio.CancelledError:
         raise
     except Exception as error:

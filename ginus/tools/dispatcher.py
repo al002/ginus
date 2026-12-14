@@ -1,4 +1,4 @@
-"""Validate arguments and execute read-only tools with time limits."""
+"""Validate arguments and execute tools with time limits."""
 
 from __future__ import annotations
 

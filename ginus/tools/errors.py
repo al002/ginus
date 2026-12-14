@@ -1,4 +1,4 @@
-"""Stable error codes and result envelopes for read-only tools."""
+"""Stable error codes and result envelopes for tools."""
 
 from typing import NotRequired, TypedDict
 

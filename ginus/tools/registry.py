@@ -10,8 +10,15 @@ from ginus.tools.builtin.fetch_url import fetch_url
 from ginus.tools.builtin.list_files import list_files
 from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.web_search import web_search
+from ginus.tools.builtin.write_file import write_file
 from ginus.tools.errors import ToolResult
-from ginus.tools.schemas import FetchUrlArgs, ListFilesArgs, ReadFileArgs, WebSearchArgs
+from ginus.tools.schemas import (
+    FetchUrlArgs,
+    ListFilesArgs,
+    ReadFileArgs,
+    WebSearchArgs,
+    WriteFileArgs,
+)
 
 
 @dataclass(frozen=True)
@@ -43,6 +50,16 @@ REGISTRY = {
             "A changed digest returns file_changed."
         ),
     ),
+    "write_file": ToolEntry(
+        schema=WriteFileArgs,
+        impl=write_file,
+        concurrency="thread",
+        description=(
+            "Create or fully replace a UTF-8 text file (up to 4 MiB) in the session "
+            "workspace. Use a relative path in an existing directory. Symbolic links "
+            "and additional roots are forbidden. Read existing files before rewriting."
+        ),
+    ),
     "list_files": ToolEntry(
         schema=ListFilesArgs,
         impl=list_files,
@@ -64,7 +81,15 @@ REGISTRY = {
 }
 
 
-def tool_schemas() -> list[dict]:
+def registry_for(agent_type: str) -> dict[str, ToolEntry]:
+    return {
+        name: entry
+        for name, entry in REGISTRY.items()
+        if name != "write_file" or agent_type == "agent"
+    }
+
+
+def tool_schemas(registry: dict[str, ToolEntry] = REGISTRY) -> list[dict]:
     return [
         {
             "type": "function",
@@ -74,5 +99,5 @@ def tool_schemas() -> list[dict]:
                 "parameters": entry.schema.model_json_schema(),
             },
         }
-        for name, entry in REGISTRY.items()
+        for name, entry in registry.items()
     ]

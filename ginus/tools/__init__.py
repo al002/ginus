@@ -1,1 +1,1 @@
-"""Read-only tools available to an agent run."""
+"""Tools available to an agent run."""

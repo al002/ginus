@@ -19,6 +19,11 @@ class ReadFileArgs(StrictArguments):
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
+class WriteFileArgs(StrictArguments):
+    path: str = Field(min_length=1, max_length=4096)
+    content: str
+
+
 class ListFilesArgs(StrictArguments):
     root_id: str = "workspace"
     path: str = Field(default=".", min_length=1, max_length=4096)

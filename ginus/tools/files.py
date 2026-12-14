@@ -1,14 +1,20 @@
-"""Open files and list directories relative to an authorized root."""
+"""Read, write and list files relative to an authorized root."""
 
 import errno
 import heapq
+import os
+import secrets
 import stat
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from os import path as os_path
 from os import stat_result
 from pathlib import Path, PureWindowsPath
 
 from ginus.tools.errors import ToolError
+
+
+MAX_FILE_BYTES = 4 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -116,3 +122,68 @@ def _kind(info: stat_result) -> str:
     if stat.S_ISDIR(info.st_mode):
         return "directory"
     return "other"
+
+
+@contextmanager
+def _write_directory(root: RootHandle, parent: Path):
+    """Pin the verified directory so a path swap cannot redirect replacement."""
+    directory = resolve_within(root, str(parent))
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise ToolError("file_not_found")
+    if os.name == "nt":
+        # Windows lacks dir_fd. resolve_within rejects junctions and reparse points.
+        yield directory, None
+        return
+
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root.path, flags)
+    try:
+        if _identity(os.fstat(fd)) != root.identity:
+            raise ToolError("root_identity_changed")
+        for part in parent.parts:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        if not os.path.samestat(info, os.fstat(fd)):
+            raise ToolError("root_identity_changed")
+        yield Path("."), fd
+    finally:
+        os.close(fd)
+
+
+def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
+    """Replace the directory entry without modifying any hard-linked copies."""
+    relative = _relative_path(value)
+    if not relative.name or value.endswith((os.sep, os.sep + ".")):
+        raise ToolError("invalid_path")
+
+    with _write_directory(root, relative.parent) as (directory, fd):
+        target = directory / relative.name
+        try:
+            info = os.stat(target, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            info = None
+        if info is not None:
+            if _is_link(info):
+                raise ToolError("symlink_forbidden")
+            if not stat.S_ISREG(info.st_mode):
+                raise ToolError("not_regular_file")
+
+        temporary = directory / f".ginus-{secrets.token_hex(16)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        stream_fd = os.open(temporary, flags, 0o600, dir_fd=fd)
+        try:
+            with os.fdopen(stream_fd, "wb") as stream:
+                stream.write(raw)
+                if info is not None and os.name != "nt":
+                    os.fchmod(stream.fileno(), info.st_mode & 0o777)
+            parent = resolve_within(root, str(relative.parent))
+            if fd is not None and not os.path.samestat(parent.lstat(), os.fstat(fd)):
+                raise ToolError("root_identity_changed")
+            os.replace(temporary, target, src_dir_fd=fd, dst_dir_fd=fd)
+        except BaseException:
+            with suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=fd)
+            raise
+    return relative
