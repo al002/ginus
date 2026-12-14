@@ -20,7 +20,11 @@ class ReadFileArgs(StrictArguments):
 
 
 class WriteFileArgs(StrictArguments):
-    path: str = Field(min_length=1, max_length=4096)
+    path: str = Field(
+        min_length=1,
+        max_length=4096,
+        description="File path relative to the session workspace only, e.g. notes/report.txt.",
+    )
     content: str
 
 

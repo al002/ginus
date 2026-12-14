@@ -56,6 +56,21 @@ def test_write_file_dispatch_and_scope(runtime):
     assert not list(runtime.root("extra").path.iterdir())
 
 
+def test_absolute_path_is_relative_to_workspace(runtime):
+    workspace = runtime.root("workspace").path
+    target = workspace / "notes" / "report.txt"
+    target.parent.mkdir()
+    result = write_file(WriteFileArgs(path=str(target), content="text"), runtime)
+    assert result["source"]["path"] == "notes/report.txt"
+    assert target.read_text() == "text"
+
+    outside = runtime.root("extra").path / "report.txt"
+    for path in (outside, workspace / ".." / "extra" / "report.txt"):
+        with pytest.raises(ToolError, match="path_outside_root"):
+            write_file(WriteFileArgs(path=str(path), content="text"), runtime)
+    assert not outside.exists()
+
+
 def test_write_utf8_and_replace_hard_link(runtime):
     directory = runtime.root("workspace").path / "notes"
     directory.mkdir()

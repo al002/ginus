@@ -56,8 +56,9 @@ REGISTRY = {
         concurrency="thread",
         description=(
             "Create or fully replace a UTF-8 text file (up to 4 MiB) in the session "
-            "workspace. Use a relative path in an existing directory. Symbolic links "
-            "and additional roots are forbidden. Read existing files before rewriting."
+            "workspace. Provide only a workspace-relative file path, never an absolute "
+            "path. The parent directory must exist. Symbolic links and additional "
+            "roots are forbidden. Read existing files before rewriting."
         ),
     ),
     "list_files": ToolEntry(

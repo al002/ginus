@@ -154,7 +154,14 @@ def _write_directory(root: RootHandle, parent: Path):
 
 def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
     """Replace the directory entry without modifying any hard-linked copies."""
-    relative = _relative_path(value)
+    path = Path(value)
+    if path.is_absolute():
+        # Keep symlinks and traversal components visible to the checks below.
+        try:
+            path = path.relative_to(root.path)
+        except ValueError as error:
+            raise ToolError("path_outside_root") from error
+    relative = _relative_path(str(path))
     if not relative.name or value.endswith((os.sep, os.sep + ".")):
         raise ToolError("invalid_path")
 
