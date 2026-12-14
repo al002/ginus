@@ -40,6 +40,17 @@ def terminal_result(state, status: str, code: str, *, retryable: bool = False) -
     }
 
 
+def approval_rejected_result(state) -> dict:
+    """Return the fixed assistant response for a rejected tool request."""
+
+    return {
+        "status": "complete",
+        "text": "The requested tool action was rejected.",
+        "sources": dedupe_sources(state.get("sources") or []),
+        "error": None,
+    }
+
+
 def failed_result(code: str, *, retryable: bool = False) -> dict:
     return {
         "status": "failed",

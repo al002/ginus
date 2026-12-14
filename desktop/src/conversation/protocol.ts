@@ -46,7 +46,12 @@ export type SessionSnapshotEvent = {
   session_id: string
   revision: number
   messages: ServerMessage[]
-  active_run: { run_id: string; status: string } | null
+  active_run: { run_id: string; status: string; approval?: RunInterrupt; interrupt?: RunInterrupt } | null
+}
+
+export type RunInterrupt = {
+  interrupt_id: string
+  value?: { type?: string; tool_name?: string; target?: Record<string, unknown> } | unknown
 }
 
 export type MessageAppendedEvent = {
@@ -77,6 +82,8 @@ export type RunStatusEvent = {
   phase: RunPhase
   tool_name?: string | null
   usage?: { model_calls: number; tool_calls: number; active_ms: number } | null
+  interrupt?: RunInterrupt | null
+  approval?: RunInterrupt | null
 }
 
 export type ConversationEvent =
@@ -190,6 +197,12 @@ function hasValidPayload(value: Record<string, unknown>) {
   if (value.usage !== undefined && value.usage !== null) {
     if (!isRecord(value.usage)) return false
     if (!Number.isFinite(value.usage.model_calls) || !Number.isFinite(value.usage.tool_calls) || !Number.isFinite(value.usage.active_ms)) return false
+  }
+  if (value.interrupt !== undefined && value.interrupt !== null) {
+    if (!isRecord(value.interrupt) || typeof value.interrupt.interrupt_id !== 'string') return false
+  }
+  if (value.approval !== undefined && value.approval !== null) {
+    if (!isRecord(value.approval) || typeof value.approval.interrupt_id !== 'string') return false
   }
   return true
 }

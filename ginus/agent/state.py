@@ -34,6 +34,9 @@ class RunState(TypedDict):
     agent_type: str
     fingerprint: str
     messages: Annotated[list[BaseMessage], add_messages]
+    pending_tool_calls: list[dict]
+    pending_approval: dict | None
+    approval_decision: str | None
     usage: Usage
     sources: list[Source]
     result: RunResult | None
@@ -59,6 +62,9 @@ def initial_state(
             *history,
             HumanMessage(content=text),
         ],
+        "pending_tool_calls": [],
+        "pending_approval": None,
+        "approval_decision": None,
         "usage": {"model_calls": 0, "tool_calls": 0, "active_ms": 0},
         "sources": [],
         "result": None,

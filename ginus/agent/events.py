@@ -5,6 +5,8 @@ def run_status_event(
     *,
     tool_name: str | None = None,
     usage: dict | None = None,
+    interrupt: dict | None = None,
+    approval: dict | None = None,
 ) -> dict:
     return {
         "type": "run.status",
@@ -13,6 +15,8 @@ def run_status_event(
         "phase": phase,
         "tool_name": tool_name,
         "usage": usage,
+        "interrupt": interrupt,
+        "approval": approval if approval is not None else interrupt,
     }
 
 

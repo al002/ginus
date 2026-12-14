@@ -12,6 +12,7 @@ from ginus.api.websocket.schemas import (
     PingCommand,
     RunCancelCommand,
     RunDismissCommand,
+    RunDecisionCommand,
     RunResumeCommand,
     SessionCreateCommand,
     SessionSubscribeCommand,
@@ -90,6 +91,16 @@ async def handle_run_dismiss(connection, command: RunDismissCommand, service) ->
     await _send_ack(connection, command.type, command.request_id, result)
 
 
+async def handle_run_decision(connection, command: RunDecisionCommand, service) -> None:
+    result = await service.decide(
+        session_id=command.payload.session_id,
+        run_id=command.payload.run_id,
+        interrupt_id=command.payload.interrupt_id,
+        decision=command.payload.decision,
+    )
+    await _send_ack(connection, command.type, command.request_id, result)
+
+
 async def handle_session_subscribe(
     connection: ClientConnection,
     command: SessionSubscribeCommand,
@@ -156,6 +167,9 @@ def create_command_dispatcher(
         async def run_dismiss(connection, command):
             await handle_run_dismiss(connection, command, agent_service)
 
+        async def run_decision(connection, command):
+            await handle_run_decision(connection, command, agent_service)
+
         async def session_subscribe(connection, command):
             await handle_session_subscribe(connection, command, agent_service, hub)
 
@@ -164,6 +178,7 @@ def create_command_dispatcher(
         dispatcher.register("run.cancel", RunCancelCommand, run_cancel)
         dispatcher.register("run.resume", RunResumeCommand, run_resume)
         dispatcher.register("run.dismiss", RunDismissCommand, run_dismiss)
+        dispatcher.register("run.decide", RunDecisionCommand, run_decision)
         dispatcher.register(
             "session.subscribe", SessionSubscribeCommand, session_subscribe
         )

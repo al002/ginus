@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer } from 'react'
-import { cancelRun, dismissRun, editMessage, resumeRun, sendMessage, subscribeSession } from '../api/conversation.ts'
+import { cancelRun, decideRun, dismissRun, editMessage, resumeRun, sendMessage, subscribeSession } from '../api/conversation.ts'
 import { backendSocket } from '../api/websocket.ts'
 import { isConversationEvent, type MessageDeltaEvent } from './protocol.ts'
 import { conversationReducer, createConversationState } from './reducer.ts'
@@ -86,6 +86,11 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
     return dismissRun(sessionId, activeRun.runId)
   }, [sessionId, activeRun])
 
+  const decide = useCallback((decision: 'approve' | 'reject') => {
+    if (activeRun?.phase !== 'interrupted' || !activeRun.interrupt?.interrupt_id) return Promise.reject(new Error('No approval interrupt'))
+    return decideRun(sessionId, activeRun.runId, activeRun.interrupt.interrupt_id, decision)
+  }, [sessionId, activeRun])
+
   return {
     ...current,
     loading: shouldSubscribe && current.loading,
@@ -96,5 +101,7 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
     resume,
     resumeStopped: (runId: string) => resumeRun(sessionId, runId),
     dismiss,
+    approve: () => decide('approve'),
+    reject: () => decide('reject'),
   }
 }

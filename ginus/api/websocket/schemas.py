@@ -117,6 +117,19 @@ class RunDismissCommand(BaseModel):
     payload: RunTargetPayload
 
 
+class RunDecisionPayload(RunTargetPayload):
+    interrupt_id: str = Field(min_length=1, max_length=200)
+    decision: Literal["approve", "reject"]
+
+
+class RunDecisionCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["run.decide"]
+    request_id: UUID
+    payload: RunDecisionPayload
+
+
 class SessionSubscribePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -17,11 +17,11 @@ from ginus.agent.runtime import RunContext
 from ginus.credentials import CredentialStore
 from ginus.persistence.app_db.providers import ProviderRepository
 from ginus.persistence.app_db.sessions import SessionRepository
+from ginus.policy import PolicyEngine
 from ginus.tools.dispatcher import ToolDispatcher
 from ginus.tools.errors import ToolError
 from ginus.tools.files import RootHandle
 from ginus.tools.registry import registry_for, tool_schemas
-
 
 TOOL_SCHEMA_VERSION = 4
 POLICY_VERSION = 3
@@ -40,12 +40,13 @@ class RunAssemblyError(Exception):
 
 
 class RunFactory:
-    def __init__(self, *, database_path, credentials_path, config_path, limits):
+    def __init__(self, *, database_path, credentials_path, config_path, limits, policy=None):
         self.providers = ProviderRepository(database_path)
         self.credentials = CredentialStore(credentials_path)
         self.sessions = SessionRepository(database_path)
         self.config_path = config_path
         self.limits = limits
+        self.policy = policy or PolicyEngine.default(version=str(POLICY_VERSION))
 
     @asynccontextmanager
     async def run(self, *, session, workspace, run, cancel, emitter):
@@ -83,6 +84,7 @@ class RunFactory:
             limits=self.limits,
             cancel=cancel,
             credentials=self.credentials,
+            policy=self.policy,
         )
         try:
             yield RunContext(

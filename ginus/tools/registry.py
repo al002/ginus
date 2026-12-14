@@ -6,12 +6,14 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ginus.policy import CapabilitySpec, CapabilityUse, capability_spec
 from ginus.tools.builtin.fetch_url import fetch_url
 from ginus.tools.builtin.list_files import list_files
 from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.web_search import web_search
 from ginus.tools.builtin.write_file import write_file
-from ginus.tools.errors import ToolResult
+from ginus.tools.errors import ToolError, ToolResult
+from ginus.tools.network import validate_url
 from ginus.tools.schemas import (
     FetchUrlArgs,
     ListFilesArgs,
@@ -27,6 +29,93 @@ class ToolEntry:
     impl: Callable[..., ToolResult | Awaitable[ToolResult]]
     concurrency: Literal["network", "thread"]
     description: str
+    capabilities: tuple[CapabilitySpec, ...]
+    describe: Callable[[BaseModel, object], tuple[CapabilityUse, ...]]
+
+
+def _file_capability(
+    capability_id: str,
+    args: BaseModel,
+    runtime: object,
+    *,
+    root_id: str,
+    path: str,
+) -> tuple[CapabilityUse, ...]:
+    roots = getattr(runtime, "roots", {})
+    root = roots.get(root_id)
+    root_authorized = root is not None
+    if root_authorized:
+        try:
+            root.verify()
+        except ToolError:
+            root_authorized = False
+    return (
+        CapabilityUse(
+            spec=capability_spec(capability_id),
+            target={"root_id": root_id, "path": path},
+            normalized_arguments=args.model_dump(mode="json"),
+            facts={"root_authorized": root_authorized},
+        ),
+    )
+
+
+def _describe_read_file(args, runtime):
+    return _file_capability(
+        "filesystem.read",
+        args,
+        runtime,
+        root_id=args.root_id,
+        path=args.path,
+    )
+
+
+def _describe_list_files(args, runtime):
+    return _file_capability(
+        "filesystem.list_files",
+        args,
+        runtime,
+        root_id=args.root_id,
+        path=args.path,
+    )
+
+
+def _describe_write_file(args, runtime):
+    return _file_capability(
+        "filesystem.write",
+        args,
+        runtime,
+        root_id="workspace",
+        path=args.path,
+    )
+
+
+def _describe_fetch_url(args, runtime):
+    allowed = False
+    try:
+        validate_url(args.url)
+    except ToolError:
+        pass
+    else:
+        allowed = True
+    return (
+        CapabilityUse(
+            spec=capability_spec("network.fetch"),
+            target={"url": args.url},
+            normalized_arguments=args.model_dump(mode="json"),
+            facts={"network_allowed": allowed},
+        ),
+    )
+
+
+def _describe_web_search(args, runtime):
+    return (
+        CapabilityUse(
+            spec=capability_spec("network.search"),
+            target={"service": "tavily"},
+            normalized_arguments=args.model_dump(mode="json"),
+            facts={"network_allowed": True},
+        ),
+    )
 
 
 REGISTRY = {
@@ -38,6 +127,8 @@ REGISTRY = {
             "Fetch a public HTTP or HTTPS page and return its title, text, and final URL. "
             "JavaScript is disabled. Client-rendered pages may contain very little text."
         ),
+        capabilities=(capability_spec("network.fetch"),),
+        describe=_describe_fetch_url,
     ),
     "read_file": ToolEntry(
         schema=ReadFileArgs,
@@ -49,6 +140,8 @@ REGISTRY = {
             "Pass next_offset and the returned raw-byte sha256 to read the next page. "
             "A changed digest returns file_changed."
         ),
+        capabilities=(capability_spec("filesystem.read"),),
+        describe=_describe_read_file,
     ),
     "write_file": ToolEntry(
         schema=WriteFileArgs,
@@ -60,6 +153,8 @@ REGISTRY = {
             "path. The parent directory must exist. Symbolic links and additional "
             "roots are forbidden. Read existing files before rewriting."
         ),
+        capabilities=(capability_spec("filesystem.write"),),
+        describe=_describe_write_file,
     ),
     "list_files": ToolEntry(
         schema=ListFilesArgs,
@@ -69,6 +164,8 @@ REGISTRY = {
             "List the immediate children of a directory under an authorized root. "
             "Entries are sorted by name. Symbolic links are listed without following them."
         ),
+        capabilities=(capability_spec("filesystem.list_files"),),
+        describe=_describe_list_files,
     ),
     "web_search": ToolEntry(
         schema=WebSearchArgs,
@@ -78,6 +175,8 @@ REGISTRY = {
             "Search the public web with Tavily and return a concise answer. "
             "Use this for current information, research, and finding web sources."
         ),
+        capabilities=(capability_spec("network.search"),),
+        describe=_describe_web_search,
     ),
 }
 

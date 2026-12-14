@@ -13,6 +13,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
+from langgraph.types import Command
+
 from ginus.agent.context import render_history
 from ginus.agent.events import RunEmitter, message_appended_event, run_status_event
 from ginus.agent.factory import RunAssemblyError
@@ -103,10 +105,11 @@ class AgentService:
             "status": "running",
         }
 
-    async def _execute(self, session: dict, run: dict) -> None:
+    async def _execute(self, session: dict, run: dict, *, resume=None) -> None:
         sid = run["session_id"]
         run_id = run["run_id"]
         emitter = RunEmitter(self.hub, sid, run_id)
+        signal = None
         try:
             signal = self._cancel[run_id]
             if sid in self._stopping or (self._shutting_down and not signal.is_set()):
@@ -115,12 +118,15 @@ class AgentService:
                 if signal.is_set():
                     raise asyncio.CancelledError
                 execution = asyncio.create_task(
-                    self._execute_graph(session, run, emitter)
+                    self._execute_graph(session, run, emitter, resume=resume)
                 )
                 self._executions[run_id] = execution
-                result, checkpointed = await execution
+                result, checkpointed, interruption = await execution
                 if signal.is_set():
                     raise asyncio.CancelledError
+                if interruption is not None:
+                    await self._publish_interruption(sid, run, interruption)
+                    return
             except asyncio.CancelledError:
                 if sid in self._stopping or (
                     self._shutting_down and not signal.is_set()
@@ -128,13 +134,16 @@ class AgentService:
                     raise
                 result = self._cancelled_result(emitter)
                 checkpointed = False
+                interruption = None
             except RunAssemblyError as error:
                 result = failed_result(error.code, retryable=error.retryable)
                 checkpointed = False
+                interruption = None
             except Exception:
                 logger.exception("[run] unhandled failure run_id=%s", run_id)
                 result = failed_result("internal_error")
                 checkpointed = False
+                interruption = None
             finally:
                 self._executions.pop(run_id, None)
 
@@ -147,16 +156,22 @@ class AgentService:
                 await publication
                 raise
         finally:
-            self._tasks.pop(sid, None)
-            self._cancel.pop(run_id, None)
+            if self._tasks.get(sid) is asyncio.current_task():
+                self._tasks.pop(sid, None)
+            if self._cancel.get(run_id) is signal:
+                self._cancel.pop(run_id, None)
 
-    async def _execute_graph(self, session: dict, run: dict, emitter: RunEmitter):
+    async def _execute_graph(
+        self, session: dict, run: dict, emitter: RunEmitter, *, resume=None
+    ):
         emitter.status("queued")
         async with self._capacity:
             emitter.status("running")
-            return await self._run_graph(session, run, emitter)
+            return await self._run_graph(session, run, emitter, resume=resume)
 
-    async def _run_graph(self, session: dict, run: dict, emitter: RunEmitter):
+    async def _run_graph(
+        self, session: dict, run: dict, emitter: RunEmitter, *, resume=None
+    ):
         run_id = run["run_id"]
         config = {
             "configurable": {"thread_id": run_id},
@@ -166,13 +181,13 @@ class AgentService:
         values = snapshot.values
         pending = snapshot.next
         if values.get("result") is not None and not pending:
-            return values["result"], True
+            return values["result"], True, None
 
         workspace = await asyncio.to_thread(
             self.workspaces.get, session["workspace_id"]
         )
         if workspace is None or not Path(workspace["root_path"]).is_dir():
-            return failed_result("workspace_unavailable", retryable=True), False
+            return failed_result("workspace_unavailable", retryable=True), False, None
 
         async with self.factory.run(
             session=session,
@@ -184,8 +199,10 @@ class AgentService:
             if pending and values.get("fingerprint") == context.fingerprint:
                 active_ms = values.get("usage", {}).get("active_ms", 0)
                 context = replace(context, deadline=context.deadline - active_ms / 1000)
-                state = None
+                state = Command(resume=resume) if resume is not None else None
             else:
+                if resume is not None:
+                    raise RunAssemblyError("run_state_changed", retryable=True)
                 checkpoint = snapshot.config["configurable"].get("checkpoint_id")
                 if values or pending or checkpoint:
                     await self.saver.adelete_thread(run_id)
@@ -195,7 +212,26 @@ class AgentService:
             final = await self.graph.ainvoke(
                 state, config, context=context, durability="sync"
             )
-            return final["result"], True
+            interruption = _interrupt_payload(final)
+            if interruption is not None:
+                return None, True, interruption
+            return final["result"], True, None
+
+    async def _publish_interruption(
+        self, sid: str, run: dict, interruption: dict
+    ) -> None:
+        run_id = run["run_id"]
+        async with self._lock(sid):
+            current = await asyncio.to_thread(self.runs.get, run_id)
+            if current is not None and current["status"] == "running":
+                await asyncio.to_thread(self.runs.mark_interrupted, run_id)
+            if self._tasks.get(sid) is asyncio.current_task():
+                self._tasks.pop(sid, None)
+            self._cancel.pop(run_id, None)
+        self.hub.emit(
+            sid,
+            run_status_event(sid, run_id, "interrupted", approval=interruption),
+        )
 
     def _initial_state(self, session: dict, run: dict, context) -> dict:
         records = self.conversations.records(run["session_id"])
@@ -320,6 +356,61 @@ class AgentService:
     async def resume(self, *, session_id: UUID, run_id: UUID) -> dict:
         return await self._restart(str(session_id), str(run_id))
 
+    async def decide(
+        self,
+        *,
+        session_id: UUID,
+        run_id: UUID,
+        interrupt_id: str,
+        decision: str,
+    ) -> dict:
+        """Resume one approval interrupt after validating its checkpoint ID."""
+
+        if decision not in {"approve", "reject"}:
+            raise ConflictError("invalid_approval_decision")
+        sid, rid = str(session_id), str(run_id)
+        async with self._lock(sid):
+            run = await asyncio.to_thread(self.runs.get, rid)
+            if run is None or run["session_id"] != sid:
+                raise NotFoundError("run_not_found")
+            if run["status"] != "interrupted":
+                raise ConflictError("run_not_approvable")
+            task = self._tasks.get(sid)
+            if task is not None and not task.done():
+                raise ConflictError("run_busy")
+            snapshot = await self.graph.aget_state(
+                {"configurable": {"thread_id": rid}}
+            )
+            interrupt = next(
+                (
+                    item
+                    for item in snapshot.interrupts
+                    if str(getattr(item, "id", "")) == interrupt_id
+                ),
+                None,
+            )
+            if interrupt is None:
+                raise ConflictError("interrupt_not_found")
+            interrupt_value = getattr(interrupt, "value", None)
+            if not isinstance(interrupt_value, dict) or interrupt_value.get(
+                "type"
+            ) != "tool_approval":
+                raise ConflictError("approval_required")
+            session = await asyncio.to_thread(self.sessions.get, sid)
+            if session is None:
+                raise NotFoundError("session_not_found")
+            if session.get("deletion_state") == "deleting":
+                raise ConflictError("session_deleting")
+            claimed = await asyncio.to_thread(self.runs.claim_resume, rid)
+            if claimed is None:
+                raise ConflictError("run_not_approvable")
+            self._cancel[rid] = asyncio.Event()
+            self._tasks[sid] = asyncio.create_task(
+                self._execute(session, claimed, resume=decision)
+            )
+        self.hub.emit(sid, run_status_event(sid, rid, "running"))
+        return {"run_id": rid, "status": "running"}
+
     async def _restart(
         self, sid: str, rid: str, *, text: str | None = None, revision: int | None = None
     ) -> dict:
@@ -330,6 +421,12 @@ class AgentService:
             regenerating = text is not None or run["status"] == "cancelled"
             if not regenerating and run["status"] != "interrupted":
                 raise ConflictError("run_not_resumable")
+            if not regenerating and run["status"] == "interrupted":
+                snapshot = await self.graph.aget_state(
+                    {"configurable": {"thread_id": rid}}
+                )
+                if getattr(snapshot, "interrupts", ()):
+                    raise ConflictError("approval_required")
             task = self._tasks.get(sid)
             if task is not None:
                 raise ConflictError("run_busy")
@@ -416,6 +513,18 @@ class AgentService:
             if status == "running" and signal is not None and signal.is_set():
                 status = "cancelling"
             active_run = {"run_id": run_id, "status": status}
+            if status == "interrupted":
+                try:
+                    snapshot = await self.graph.aget_state(
+                        {"configurable": {"thread_id": run_id}}
+                    )
+                    interruption = _snapshot_interrupt(snapshot)
+                except Exception:
+                    logger.exception("[run] interrupt snapshot failed run_id=%s", run_id)
+                    interruption = None
+                if interruption is not None:
+                    active_run["interrupt"] = interruption
+                    active_run["approval"] = interruption
         return {
             "type": "session.snapshot",
             "session_id": session_id,
@@ -493,3 +602,21 @@ def build_content(result: dict) -> list[dict]:
 
 def _run_status(status: str) -> str:
     return "completed" if status in ("complete", "partial") else status
+
+
+def _interrupt_payload(result: dict) -> dict | None:
+    interrupts = result.get("__interrupt__") or []
+    if not interrupts:
+        return None
+    item = interrupts[0]
+    value = getattr(item, "value", None)
+    payload = {"interrupt_id": str(getattr(item, "id", "")), "value": value}
+    return payload
+
+
+def _snapshot_interrupt(snapshot) -> dict | None:
+    interrupts = getattr(snapshot, "interrupts", ()) or ()
+    if not interrupts:
+        return None
+    item = interrupts[0]
+    return {"interrupt_id": str(getattr(item, "id", "")), "value": getattr(item, "value", None)}

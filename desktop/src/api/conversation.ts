@@ -44,3 +44,12 @@ export function dismissRun(sessionId: string, runId: string) {
     run_id: runId,
   })
 }
+
+export function decideRun(sessionId: string, runId: string, interruptId: string, decision: 'approve' | 'reject') {
+  return backendSocket.request<{ run_id: string; status: string }>('run.decide', {
+    session_id: sessionId,
+    run_id: runId,
+    interrupt_id: interruptId,
+    decision,
+  })
+}

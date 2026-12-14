@@ -8,6 +8,7 @@ import {
   type RunStatusEvent,
   type ServerMessage,
   type SessionSnapshotEvent,
+  type RunInterrupt,
 } from './protocol.ts'
 
 type TerminalRunPhase = 'completed' | 'failed' | 'cancelled'
@@ -16,6 +17,7 @@ export type ActiveRun = {
   runId: string
   phase: Exclude<RunPhase, TerminalRunPhase>
   toolName?: string
+  interrupt?: RunInterrupt
 }
 
 export type ConversationState = {
@@ -167,7 +169,7 @@ export function conversationReducer(
       if (revision >= state.revision) {
         activeRun = active_run && isRunPhase(active_run.status) &&
           !isTerminalPhase(active_run.status) && !hasRunResult(merged.messages.filter(m => m.status !== 'cancelled'), active_run.run_id)
-          ? { runId: active_run.run_id, phase: active_run.status }
+          ? { runId: active_run.run_id, phase: active_run.status, interrupt: active_run.approval ?? active_run.interrupt }
           : null
       }
       return {
@@ -197,13 +199,13 @@ export function conversationReducer(
     case 'message.delta':
       return appendDelta(state, action.event)
     case 'run.status': {
-      const { phase, run_id, tool_name } = action.event
+      const { phase, run_id, tool_name, interrupt, approval } = action.event
       if (isTerminalPhase(phase)) {
         return state.activeRun?.runId === run_id ? { ...state, activeRun: null } : state
       }
       return {
         ...(phase === 'running' ? restartStopped(state, run_id) : state),
-        activeRun: { runId: run_id, phase, toolName: tool_name ?? undefined },
+        activeRun: { runId: run_id, phase, toolName: tool_name ?? undefined, interrupt: approval ?? interrupt ?? undefined },
       }
     }
     case 'send.accepted': {

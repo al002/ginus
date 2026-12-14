@@ -160,6 +160,18 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .composer-dock .composer-area { max-width: 720px; margin: 0 auto; }
 .run-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; max-width: 720px; margin: 0 auto 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.approval-card { align-items: stretch; gap: 16px; margin-bottom: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--ui-radius-panel); background: var(--surface); box-shadow: var(--shadow-composer); }
+.approval-copy { min-width: 0; display: grid; gap: 2px; }
+.approval-heading { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale)); }
+.approval-heading strong { color: var(--text); font-weight: 650; }
+.approval-copy p { color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale)); }
+.approval-actions { flex-shrink: 0; align-items: center; gap: 8px; }
+.approval-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 6px 4px; border: 0; border-radius: var(--ui-radius-control); color: var(--text-secondary); background: transparent; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; }
+.approval-button:hover { color: var(--text); background: transparent; }
+.approval-button.is-approve svg { color: var(--ok); }
+.approval-button.is-reject svg { color: var(--danger); }
+.approval-button:disabled { color: var(--text-muted); background: transparent; }
+.approval-button:disabled svg { color: var(--text-muted); }
 
 /* Session history */
 .session-group { max-width: 720px; margin: 30px auto 0; }
@@ -295,6 +307,8 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
   .composer textarea { font-size: calc(16px * var(--ui-text-scale)); }
   .record-scroll { padding: 24px 16px 16px; }
   .composer-dock { padding: 10px 16px 14px; }
+  .approval-card { gap: 10px; }
+  .approval-actions { justify-content: flex-start; }
   .sessions-view { padding: 28px 16px 24px; }
   .sessions-head { align-items: flex-start; }
   .settings-rail { width: 156px; padding: 12px 8px 12px; }
