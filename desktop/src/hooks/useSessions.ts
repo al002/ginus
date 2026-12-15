@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { createDrafts } from './drafts.ts'
 import { createSession, isEmptySession, type Session } from '../types.ts'
 import { deleteSession, getSession, listSessions, renameSession } from '../api/sessions.ts'
 
 export function useSessions(connected: boolean, onError: (key: string) => void) {
+  const [drafts] = useState(createDrafts)
   const [sessions, setSessions] = useState<Session[]>(() => [createSession()])
   const [activeId, setActiveId] = useState<string | null>(null)
   const activeSession = sessions.find(session => session.id === activeId) ?? sessions[0]
@@ -32,9 +34,15 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
     setSessions(previous => previous.map(session => session.id === activeSession.id ? { ...session, ...patch } : session))
   }, [activeSession.id])
 
+  function snapshotDraft() {
+    const draft = drafts.read(activeSession.id)
+    if (draft !== activeSession.draft) updateSession({ draft })
+  }
+
   function newSession() {
     detailRequest.current?.abort()
-    const empty = sessions.find(isEmptySession)
+    snapshotDraft()
+    const empty = sessions.find(item => isEmptySession({ ...item, draft: drafts.read(item.id) }))
     const session = empty ?? createSession()
     if (!empty) setSessions(previous => [session, ...previous])
     setActiveId(session.id)
@@ -42,6 +50,7 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
 
   function openSession(id: string) {
     detailRequest.current?.abort()
+    snapshotDraft()
     setActiveId(id)
     const target = sessions.find(item => item.id === id)
     if (!target?.remote) return
@@ -63,6 +72,7 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
 
   async function remove(session: Session) {
     if (session.remote) await deleteSession(session.id)
+    drafts.write(session.id, '')
     const fallback = createSession()
     setSessions(items => {
       const remaining = items.filter(item => item.id !== session.id)
@@ -71,5 +81,5 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
     setActiveId(current => current === session.id ? null : current)
   }
 
-  return { sessions, activeSession, updateSession, newSession, openSession, renameSession: rename, deleteSession: remove }
+  return { drafts, snapshotDraft, sessions, activeSession, updateSession, newSession, openSession, renameSession: rename, deleteSession: remove }
 }

@@ -1,32 +1,44 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ModelChoice } from '../providers/types'
 import type { Session, SessionMode } from '../types'
 import { Dropdown } from './Dropdown'
+import type { Drafts } from '../hooks/drafts'
 import { Icon } from './Icon'
+
+export type ComposerState =
+  | { phase: 'idle' | 'submitting' | 'interrupted' }
+  | { phase: 'running' | 'cancelling'; onCancel?: () => void; locked: boolean }
+
+function resize(input: HTMLTextAreaElement) {
+  input.style.height = 'auto'
+  input.style.height = `${Math.min(input.scrollHeight, 160)}px`
+}
 
 export type ComposerProps = {
   session: Session
-  busy: boolean
-  runActive: boolean
-  interrupted: boolean
+  state: ComposerState
+  drafts: Drafts
   hasMessages: boolean
   modelChoices: ModelChoice[]
   defaultModel: string | null
   visible: boolean
   onUpdate: (patch: Partial<Session>) => void
   onSubmit: () => void
-  onCancel?: () => void
   onSettings: () => void
   composerRef: RefObject<HTMLTextAreaElement | null>
 }
 
-export function Composer({ session, busy, runActive, interrupted, hasMessages, modelChoices, defaultModel, visible, onUpdate, onSubmit, onCancel, onSettings, composerRef }: ComposerProps) {
+export function Composer({ session, state, drafts, hasMessages, modelChoices, defaultModel, visible, onUpdate, onSubmit, onSettings, composerRef }: ComposerProps) {
   const { t } = useTranslation()
   const fileRef = useRef<HTMLInputElement>(null)
   const { remote } = session
-  const draftLocked = interrupted || busy || session.executionState === 'creating'
-  const sendDisabled = draftLocked || runActive || !session.draft.trim()
+  const draft = useSyncExternalStore(drafts.subscribe, () => drafts.read(session.id))
+  const runActive = state.phase === 'running' || state.phase === 'cancelling'
+  const onCancel = runActive ? state.onCancel : undefined
+  const interrupted = state.phase === 'interrupted'
+  const draftLocked = runActive ? state.locked : state.phase !== 'idle'
+  const sendDisabled = draftLocked || runActive || !draft.trim()
   const spinning = !interrupted && (runActive || draftLocked)
   const actionLabel = runActive ? t('conversation.run.cancel') : t('composer.send')
   const currentDefault = modelChoices.find((choice) => choice.key === defaultModel)
@@ -34,21 +46,19 @@ export function Composer({ session, busy, runActive, interrupted, hasMessages, m
 
   useLayoutEffect(() => {
     const input = composerRef.current
+    if (input && visible) resize(input)
+  }, [draft, composerRef, visible])
+
+  useLayoutEffect(() => {
+    const input = composerRef.current
     if (!input || !visible) return
-    // Grow only as content needs it; keep an empty composer to one line.
-    const resize = () => {
-      input.style.height = 'auto'
-      input.style.height = `${Math.min(input.scrollHeight, 160)}px`
-    }
-    resize()
-    // Reflow on window/sidebar resize; visibility changes also remeasure text size.
     let previousWidth = input.clientWidth
     const observer = new ResizeObserver(() => {
-      if (input.clientWidth !== previousWidth) { previousWidth = input.clientWidth; resize() }
+      if (input.clientWidth !== previousWidth) { previousWidth = input.clientWidth; resize(input) }
     })
     observer.observe(input)
     return () => observer.disconnect()
-  }, [session.draft, composerRef, visible])
+  }, [composerRef, visible])
 
   function addFiles(files: FileList | null) {
     if (!files || draftLocked) return
@@ -68,7 +78,7 @@ export function Composer({ session, busy, runActive, interrupted, hasMessages, m
       if (!sendDisabled) onSubmit()
     }}>
       <label htmlFor="session-input" className="sr-only">{t('composer.label')}</label>
-      <textarea id="session-input" ref={composerRef} readOnly={draftLocked} value={session.draft} rows={1} placeholder={t(hasMessages ? 'composer.followUp' : 'composer.placeholder')} onChange={(event) => onUpdate({ draft: event.target.value })} onKeyDown={(event) => {
+      <textarea id="session-input" ref={composerRef} readOnly={draftLocked} value={draft} rows={1} placeholder={t(hasMessages ? 'composer.followUp' : 'composer.placeholder')} onChange={(event) => drafts.write(session.id, event.target.value)} onKeyDown={(event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
           event.preventDefault()
           if (!event.repeat && !sendDisabled) event.currentTarget.form?.requestSubmit()

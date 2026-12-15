@@ -27,8 +27,11 @@ export function isEmptySession(session: Session) {
     !session.title.trim() && !session.draft.trim() && !session.attachments.length
 }
 
-export function isSavedSession(session: Session) {
-  return Boolean(session.remote)
+export function listedSessions(sessions: Session[]) {
+  return sessions.filter(session => !isEmptySession(session))
+    .map(session => ({ session, time: Date.parse(session.remote?.updatedAt ?? '') || session.createdAt }))
+    .sort((a, b) => b.time - a.time)
+    .map(item => item.session)
 }
 
 export const MAX_SESSION_TITLE_LENGTH = 200
@@ -44,6 +47,20 @@ export function sessionSearchText(session: Session) {
   return `${session.title}\n${session.draft}`.toLocaleLowerCase()
 }
 
+const scheduleFormats = new Map<string, Intl.DateTimeFormat>()
+
+function scheduleFormat(language: string, kind: 'time' | 'weekday' | 'date') {
+  const key = language + kind
+  let format = scheduleFormats.get(key)
+  if (!format) {
+    format = new Intl.DateTimeFormat(language, kind === 'time'
+      ? { hour: '2-digit', minute: '2-digit', hour12: false }
+      : kind === 'weekday' ? { weekday: 'short' } : { month: 'numeric', day: 'numeric' })
+    scheduleFormats.set(key, format)
+  }
+  return format
+}
+
 /**
  * Schedule timestamps for the session rail and list: today shows the clock,
  * then "yesterday", the weekday within the week, and a date beyond it.
@@ -54,8 +71,6 @@ export function formatScheduleTime(createdAt: number, language: string, yesterda
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
   const days = Math.round((startOfToday - startOfDate) / 86_400_000)
-  if (days <= 0) return new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
   if (days === 1) return yesterday
-  if (days < 7) return new Intl.DateTimeFormat(language, { weekday: 'short' }).format(date)
-  return new Intl.DateTimeFormat(language, { month: 'numeric', day: 'numeric' }).format(date)
+  return scheduleFormat(language, days <= 0 ? 'time' : days < 7 ? 'weekday' : 'date').format(date)
 }

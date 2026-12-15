@@ -35,6 +35,7 @@ export type ConversationAction =
   | { type: 'snapshot.received'; event: SessionSnapshotEvent }
   | { type: 'message.appended'; event: MessageAppendedEvent }
   | { type: 'message.replaced'; event: MessageReplacedEvent }
+  | { type: 'message.batch'; events: MessageDeltaEvent[] }
   | { type: 'message.delta'; event: MessageDeltaEvent }
   | { type: 'run.status'; event: RunStatusEvent }
   | { type: 'subscribe.started' }
@@ -111,6 +112,19 @@ function restartStopped(state: ConversationState, runId: string): ConversationSt
       ? { ...m, id: `stream:${runId}`, text: '', status: 'partial', sources: [], error: undefined }
       : m),
   }
+}
+
+function appendBatch(state: ConversationState, events: MessageDeltaEvent[]) {
+  const streams = new Map<string, MessageDeltaEvent>()
+  for (const event of events) {
+    if (event.session_id !== state.sessionId) continue
+    const previous = streams.get(event.run_id)
+    const index = previous?.index ?? state.streamIndexes[event.run_id]
+    if (index !== undefined && event.index <= index) continue
+    streams.set(event.run_id, previous ? { ...event, delta: previous.delta + event.delta } : event)
+  }
+  for (const event of streams.values()) state = appendDelta(state, event)
+  return state
 }
 
 function appendDelta(state: ConversationState, event: MessageDeltaEvent): ConversationState {
@@ -196,6 +210,8 @@ export function conversationReducer(
     }
     case 'message.appended':
       return mergeMessages(state, [action.event.message])
+    case 'message.batch':
+      return appendBatch(state, action.events)
     case 'message.delta':
       return appendDelta(state, action.event)
     case 'run.status': {

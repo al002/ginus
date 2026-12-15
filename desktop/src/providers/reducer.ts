@@ -8,7 +8,7 @@ export type ProviderState = {
 }
 
 export type ProviderAction =
-  | { type: 'loaded'; details: ProviderResponse[] }
+  | { type: 'loaded'; details: ProviderResponse[]; dirty?: ReadonlyMap<string, ReadonlySet<keyof Provider>> }
   | { type: 'saved'; submitted: Provider; detail: ProviderResponse }
   | { type: 'update'; id: string; patch: Partial<Provider> }
   | { type: 'default'; key: string }
@@ -28,7 +28,14 @@ export function providerReducer(state: ProviderState, action: ProviderAction): P
     const providers = state.providers.map((provider) => {
       const detail = byName.get(provider.name.toLocaleLowerCase()) ?? byName.get(provider.id.toLocaleLowerCase())
       if (!detail) return provider
-      return mergeProvider(provider, detail)
+      const fields = action.dirty?.get(provider.id)
+      const merged = mergeProvider(provider, detail)
+      return {
+        ...merged,
+        baseUrl: fields?.has('baseUrl') ? provider.baseUrl : merged.baseUrl,
+        enabled: fields?.has('enabled') ? provider.enabled : merged.enabled,
+        models: fields?.has('models') ? provider.models : merged.models,
+      }
     })
     const known = new Set(providers.map((provider) => provider.providerId).filter(Boolean))
     for (const detail of action.details) {

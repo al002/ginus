@@ -108,3 +108,13 @@ test('base URLs must be http(s) without embedded credentials', () => {
   assert.equal(validBaseUrl('https://user:pass@example.com'), false)
   assert.equal(validBaseUrl('not a url'), false)
 })
+
+test('late initialization keeps edited fields and still hydrates provider identity and models', () => {
+  const edited = providerReducer(seededState(), { type: 'update', id: 'openai', patch: { baseUrl: 'https://local.test', enabled: false } })
+  const next = providerReducer(edited, { type: 'loaded', details: [openaiDetail], dirty: new Map([['openai', new Set(['baseUrl', 'enabled'])]]) })
+  const provider = next.providers[0]
+  assert.equal(provider.baseUrl, 'https://local.test')
+  assert.equal(provider.enabled, false)
+  assert.equal(provider.providerId, openaiDetail.provider_id)
+  assert.equal(provider.models.length, 1)
+})

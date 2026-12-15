@@ -11,8 +11,8 @@ function payload(provider: Provider) {
   }
 }
 
-export function listProviders() {
-  return httpApi.get<ProviderResponse[]>('/v1/providers')
+export function listProviders(signal?: AbortSignal) {
+  return httpApi.get<ProviderResponse[]>('/v1/providers', { signal })
 }
 
 export function saveProvider(provider: Provider) {

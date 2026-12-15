@@ -116,7 +116,7 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
   .record-jump { width: 44px; height: 44px; }
 }
 .record-column { max-width: 720px; margin: 0 auto; }
-.record-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 12px 0; }
+.record-entry { content-visibility: auto; contain-intrinsic-block-size: auto 96px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 12px 0; }
 .entry-body { min-width: 0; font-size: calc(15px * var(--ui-text-scale)); line-height: 1.7; overflow-wrap: anywhere; }
 .record-entry.is-user { justify-items: end; }
 .record-entry.is-user .entry-body { max-width: min(58ch, 82%); padding: 8px 14px; border-radius: 16px 16px 4px 16px; background: var(--conversation-blue); color: var(--on-conversation-blue); }

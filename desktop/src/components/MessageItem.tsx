@@ -1,17 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Markdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { UiMessage } from '../conversation/normalize.ts'
 import { Icon } from './Icon'
 
-const markdownPlugins = [remarkGfm]
-const markdownComponents: Components = {
-  a: ({ children, href, title }) => (
-    <a href={href} title={title} target="_blank" rel="noreferrer">{children}</a>
-  ),
-  table: ({ children }) => <div className="message-table"><table>{children}</table></div>,
-}
+const MessageMarkdown = lazy(() => import('./MessageMarkdown'))
 
 function sourceLink(url: string | undefined) {
   if (!url) return undefined
@@ -62,9 +54,9 @@ export function MessageItem({ message, editing, onEdit, setEditing }: {
           ? <span className="message-loading" role="status" aria-label={t('conversation.run.modeling')} />
           : message.role === 'assistant'
           ? <div className="message-markdown">
-              <Markdown remarkPlugins={markdownPlugins} components={markdownComponents} skipHtml>
-                {message.text}
-              </Markdown>
+              <Suspense fallback={<p className="message-text">{message.text}</p>}>
+                <MessageMarkdown text={message.text} />
+              </Suspense>
             </div>
           : <p className="message-text">{message.text}</p>}
         {message.error && (

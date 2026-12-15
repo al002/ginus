@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UiMessage } from '../conversation/normalize.ts'
 import { Icon } from './Icon.tsx'
@@ -56,21 +56,10 @@ export function MessageList({ messages, visible, onResume, onEdit }: { onEdit?: 
     <div className="record-viewport">
       <div ref={scrollRef} className="record-scroll" tabIndex={messages.length ? 0 : undefined}>
         <div ref={listRef} className="record-column" role="log" aria-label={t('layout.conversation')} aria-live="polite" aria-relevant="additions">
-          {messages.map((message) => {
-            if (message.role !== 'assistant' || message.status !== 'cancelled') {
-              const key = message.id + ':' + message.seq
-              return <MessageItem key={key} message={message}
-                editing={editing === key} onEdit={onEdit}
-                setEditing={open => setEditing(open ? key : null)} />
-            }
-            const { runId } = message
-            const retry = runId && onResume ? () => onResume(runId) : undefined
-            return (
-              <Fragment key={message.id}>
-                {message.text.trim() && <MessageItem message={message} />}
-                <StoppedNotice onResume={retry} />
-              </Fragment>
-            )
+          {messages.map(message => {
+            const id = message.id + ':' + message.seq
+            return <MessageRow key={id} id={id} message={message} editing={editing === id}
+              setEditing={setEditing} onEdit={onEdit} onResume={onResume} />
           })}
         </div>
       </div>
@@ -81,3 +70,22 @@ export function MessageList({ messages, visible, onResume, onEdit }: { onEdit?: 
     </div>
   )
 }
+
+const MessageRow = memo(function MessageRow({ id, message, editing, setEditing, onEdit, onResume }: {
+  id: string
+  message: UiMessage
+  editing: boolean
+  setEditing: (id: string | null) => void
+  onEdit?: (id: string, text: string) => void
+  onResume?: (runId: string) => void
+}) {
+  if (message.role !== 'assistant' || message.status !== 'cancelled') {
+    return <MessageItem message={message} editing={editing} onEdit={onEdit}
+      setEditing={open => setEditing(open ? id : null)} />
+  }
+  const { runId } = message
+  return <>
+    {message.text.trim() && <MessageItem message={message} />}
+    <StoppedNotice onResume={runId && onResume ? () => onResume(runId) : undefined} />
+  </>
+})

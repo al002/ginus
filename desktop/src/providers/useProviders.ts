@@ -9,28 +9,32 @@ function createInitialState(): ProviderState {
   return { providers: createProviders(), defaultModel: null, providerDetailStatus: {} }
 }
 
-export function useProviders() {
+export function useProviders(connected: boolean) {
   const [state, dispatch] = useReducer(providerReducer, null, createInitialState)
   const [serviceError, setServiceError] = useState(false)
   const stateRef = useRef(state)
   useEffect(() => { stateRef.current = state }, [state])
   // Tracked separately from reducer state so a response that started before an
   // edit never overwrites that edit when it lands.
-  const dirty = useRef(new Set<string>())
+  const dirty = useRef(new Map<string, Set<keyof Provider>>())
+  const [initialized, setInitialized] = useState(false)
+  const deferredSaves = useRef(new Set<string>())
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const saveQueues = useRef(new Map<string, Promise<void>>())
 
   useEffect(() => {
-    let cancelled = false
-    listProviders().then((details) => {
+    if (!connected || initialized) return
+    const controller = new AbortController()
+    listProviders(controller.signal).then(details => {
+      if (controller.signal.aborted) return
+      setInitialized(true)
       setServiceError(false)
-      if (!cancelled) dispatch({ type: 'loaded', details })
+      dispatch({ type: 'loaded', details, dirty: new Map(dirty.current) })
     }).catch(() => {
-      if (!cancelled) setServiceError(true)
-      // The shell remains usable with the catalog when the sidecar is starting.
+      if (!controller.signal.aborted) setServiceError(true)
     })
-    return () => { cancelled = true }
-  }, [])
+    return () => controller.abort()
+  }, [connected, initialized])
 
   useEffect(() => () => {
     for (const timer of saveTimers.current.values()) clearTimeout(timer)
@@ -56,18 +60,35 @@ export function useProviders() {
     saveQueues.current.set(provider.id, next)
   }, [])
 
+  // Until the list resolves, a preset may actually be an existing provider.
+  // Wait for its identity and untouched fields before choosing POST or PATCH.
+  useEffect(() => {
+    if (!initialized || !connected) return
+    for (const id of deferredSaves.current) {
+      const provider = stateRef.current.providers.find(item => item.id === id)
+      if (provider) persistProvider(provider)
+    }
+    deferredSaves.current.clear()
+  }, [initialized, connected, persistProvider])
+
   const updateProvider = useCallback((id: string, patch: Partial<Provider>) => {
-    dirty.current.add(id)
+    const fields = new Set(dirty.current.get(id))
+    for (const field of Object.keys(patch) as (keyof Provider)[]) fields.add(field)
+    dirty.current.set(id, fields)
     dispatch({ type: 'update', id, patch })
     const provider = stateRef.current.providers.find((item) => item.id === id)
     if (!provider) return
+    if (!initialized || !connected) {
+      deferredSaves.current.add(id)
+      return
+    }
     const timer = saveTimers.current.get(id)
     if (timer) clearTimeout(timer)
     saveTimers.current.set(id, setTimeout(() => {
       saveTimers.current.delete(id)
       persistProvider({ ...provider, ...patch })
     }, 300))
-  }, [persistProvider])
+  }, [persistProvider, initialized, connected])
 
   const chooseDefault = useCallback((key: string) => {
     dispatch({ type: 'default', key })

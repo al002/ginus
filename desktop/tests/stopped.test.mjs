@@ -46,3 +46,15 @@ test('editing rewrites the question and drops the later turns before streaming',
   assert.equal(edited.activeRun.runId, 'r')
   assert.equal(conversationReducer(edited, { type: 'message.replaced', event }), edited)
 })
+
+test('a burst preserves per-run order, deduplication and session isolation', () => {
+  const delta = (index, text, run = 'r', session = 's') =>
+    ({ session_id: session, run_id: run, index, delta: text })
+  const initial = conversationReducer(createConversationState('s'), { type: 'message.delta', event: delta(1, 'A') })
+  const events = [delta(1, 'duplicate'), delta(2, 'B'), delta(0, 'x', 'other'),
+    delta(2, 'duplicate'), delta(3, 'foreign', 'r', 'elsewhere'), delta(3, 'C')]
+  const result = conversationReducer(initial, { type: 'message.batch', events })
+  assert.deepEqual(result.messages.map(m => m.text), ['ABC', 'x'])
+  assert.deepEqual(result.streamIndexes, { r: 3, other: 0 })
+  assert.equal(conversationReducer(result, { type: 'message.batch', events }), result)
+})

@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import type { UiMessage } from '../conversation/normalize'
 import type { ActiveRun } from '../conversation/reducer'
-import { Composer, type ComposerProps } from './Composer'
+import { Composer, type ComposerProps, type ComposerState } from './Composer'
 import { MessageList } from './MessageList'
 import { RunStatus, type RunAction } from './RunStatus'
 
-type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'runActive' | 'interrupted' | 'onCancel'> & {
+type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'state'> & {
+  busy: boolean
   messages: UiMessage[]
   activeRun: ActiveRun | null
   runActionsDisabled: boolean
@@ -14,9 +15,19 @@ type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'runActive' | '
   onResumeStopped?: (runId: string) => void
 }
 
-export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRunAction, onEdit, onResumeStopped, ...composerProps }: SessionWorkspaceProps) {
+export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled, onRunAction, onEdit, onResumeStopped, ...composerProps }: SessionWorkspaceProps) {
   const { t } = useTranslation()
   const hasMessages = messages.length > 0
+
+  const locked = busy || composerProps.session.executionState === 'creating'
+  const state: ComposerState = activeRun?.phase === 'interrupted'
+    ? { phase: 'interrupted' }
+    : activeRun ? {
+        phase: activeRun.phase === 'cancelling' ? 'cancelling' : 'running',
+        locked,
+        onCancel: runActionsDisabled || activeRun.phase === 'cancelling' ? undefined : () => onRunAction('cancel'),
+      }
+    : { phase: locked ? 'submitting' : 'idle' }
 
   return (
     <div className="session-workspace">
@@ -33,9 +44,7 @@ export function SessionWorkspace({ messages, activeRun, runActionsDisabled, onRu
         )}
         <div className="composer-dock">
           <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
-          <Composer {...composerProps} hasMessages={hasMessages} runActive={!!activeRun && activeRun.phase !== 'interrupted'}
-            onCancel={runActionsDisabled || activeRun?.phase === 'cancelling' ? undefined : () => onRunAction('cancel')}
-            interrupted={activeRun?.phase === 'interrupted'} />
+          <Composer {...composerProps} hasMessages={hasMessages} state={state} />
         </div>
       </section>
     </div>

@@ -24,8 +24,7 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
     let timer: ReturnType<typeof setTimeout> | undefined
     function flush() {
       clearTimeout(timer)
-      for (const event of pending) dispatch({ type: 'message.delta', event })
-      pending.length = 0
+      if (pending.length) dispatch({ type: 'message.batch', events: pending.splice(0) })
     }
 
     const unsubscribe = backendSocket.onEvent((raw) => {
@@ -36,12 +35,11 @@ export function useConversation(sessionId: string, connected: boolean, enabled =
         pending.push(raw)
         return
       }
+      flush()
       if (raw.type === 'message.replaced') {
-        flush()
         dispatch({ type: 'message.replaced', event: raw })
       }
       if (raw.type === 'message.appended') {
-        flush()
         dispatch({ type: 'message.appended', event: raw })
       }
       if (raw.type === 'run.status') dispatch({ type: 'run.status', event: raw })

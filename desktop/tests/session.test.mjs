@@ -1,19 +1,27 @@
+import { createDrafts } from '../src/hooks/drafts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSession, isEmptySession, isSavedSession, nextSessionTitle, sessionSearchText } from '../src/types.ts'
+import { createSession, isEmptySession, listedSessions, nextSessionTitle, sessionSearchText } from '../src/types.ts'
 
 test('a new session is empty and therefore not listed', () => {
   const session = createSession()
   assert.equal(isEmptySession(session), true)
-  assert.equal(isSavedSession(session), false)
+  assert.deepEqual(listedSessions([session]), [])
 })
 
-test('drafts stay hidden until the server confirms creation', () => {
-  const draft = { ...createSession(), draft: 'hello', attachments: [{ id: 'a', name: 'f.txt', size: 1 }] }
-  assert.equal(isSavedSession(draft), false)
-  assert.equal(isSavedSession({ ...draft, executionState: 'creating' }), false)
-  const remote = { providerId: 'provider', model: 'model', updatedAt: '2026-01-01T00:00:00Z' }
-  assert.equal(isSavedSession({ ...draft, title: 'hello', remote }), true)
+test('local drafts remain openable and searchable alongside saved sessions', () => {
+  const drafts = createDrafts()
+  const first = { ...createSession(), createdAt: Date.UTC(2025, 0) }
+  const second = { ...createSession(), createdAt: Date.UTC(2024, 0) }
+  drafts.write(first.id, 'hello')
+  drafts.write(second.id, 'other')
+  const snapshot = { ...first, draft: drafts.read(first.id) }
+  const attachment = { ...second, attachments: [{ id: 'a', name: 'f.txt', size: 1 }] }
+  const saved = { ...createSession(), remote: { updatedAt: '2020-01-01' } }
+  assert.deepEqual(listedSessions([saved, snapshot, attachment, createSession()]), [snapshot, attachment, saved])
+  assert.equal(sessionSearchText(snapshot).includes('hello'), true)
+  drafts.write(second.id, '')
+  assert.equal(drafts.read(first.id), 'hello')
 })
 
 test('the title comes from the first draft line and is bounded', () => {
