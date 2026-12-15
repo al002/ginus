@@ -1,10 +1,11 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
 from ginus.persistence.database import read_connection, write_transaction
-from ginus.persistence.records import Run
+from ginus.persistence.records import Run, RunSummary
 
 OPEN_STATUSES = ("running", "interrupted")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
@@ -46,13 +47,33 @@ class RunRepository:
             ).fetchone()
         return cast(Run, dict(row)) if row is not None else None
 
+    def latest_by_session(self, session_ids: list[str]) -> dict[str, RunSummary]:
+        if not session_ids:
+            return {}
+        with read_connection(self.database_path) as connection:
+            rows = connection.execute(
+                """WITH ranked AS (
+                    SELECT session_id, run_id, status,
+                           row_number() OVER (
+                               PARTITION BY session_id
+                               ORDER BY (status IN ('running', 'interrupted')) DESC,
+                                        created_at DESC, run_id DESC
+                           ) AS position
+                    FROM runs
+                    WHERE session_id IN (SELECT value FROM json_each(?))
+                )
+                SELECT session_id, run_id, status FROM ranked WHERE position = 1""",
+                (json.dumps(session_ids),),
+            ).fetchall()
+        return {row["session_id"]: cast(RunSummary, dict(row)) for row in rows}
+
     def get_open(self, session_id: str) -> Run | None:
         """会话当前 running 或 interrupted 的 run；协议里的 run_busy/run_open 判据。"""
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 """SELECT * FROM runs
                    WHERE session_id = ? AND status IN ('running', 'interrupted')
-                   ORDER BY created_at DESC LIMIT 1""",
+                   ORDER BY created_at DESC, run_id DESC LIMIT 1""",
                 (session_id,),
             ).fetchone()
         return cast(Run, dict(row)) if row is not None else None
@@ -80,7 +101,8 @@ class RunRepository:
             row = connection.execute(
                 """UPDATE runs SET status = 'running', updated_at = ?
                    WHERE run_id = ? AND status IN ('completed','failed','cancelled')
-                   RETURNING *""", (_now(), run_id)
+                   RETURNING *""",
+                (_now(), run_id),
             ).fetchone()
             return cast(Run, dict(row)) if row else None
 
@@ -90,7 +112,8 @@ class RunRepository:
             for message_id in message_ids:
                 row = connection.execute(
                     """DELETE FROM runs WHERE session_id = ? AND user_message_id = ?
-                       RETURNING run_id""", (session_id, message_id)
+                       RETURNING run_id""",
+                    (session_id, message_id),
                 ).fetchone()
                 if row:
                     deleted.append(row["run_id"])

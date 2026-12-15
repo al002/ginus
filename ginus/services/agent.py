@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -26,13 +27,14 @@ from ginus.agent.factory import RunAssemblyError, RunFactory
 from ginus.agent.nodes.finalize import (
     failed_result,
 )
+from ginus.agent.state import DisplayStatus
 from ginus.errors import ConflictError, NotFoundError
 from ginus.persistence.app_db.runs import RunRepository
 from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
 from ginus.persistence.conversations import ConversationStore
-from ginus.persistence.records import Run, Session
-from ginus.services.approval import snapshot_interrupt, validate_approval
+from ginus.persistence.records import Run, RunSummary, Session
+from ginus.services.approval import ApprovalView, parse_approval
 from ginus.services.execution import GraphExecutor
 from ginus.services.publication import ResultPublisher, build_content
 from ginus.services.recovery import reconcile
@@ -41,6 +43,13 @@ from ginus.services.scheduler import RunScheduler
 __all__ = ["AgentService", "build_content"]
 
 logger = logging.getLogger("ginus")
+
+
+class RunView(TypedDict):
+    display_status: DisplayStatus
+    allowed_actions: list[str]
+    reason_code: NotRequired[str]
+    approval: NotRequired[ApprovalView]
 
 
 class AgentService:
@@ -73,9 +82,103 @@ class AgentService:
         )
         self._tasks = self.scheduler.tasks
         self._cancel = self.scheduler.cancel
+        self._snapshot_capacity = asyncio.Semaphore(4)
 
     def _lock(self, session_id: str) -> asyncio.Lock:
         return self.scheduler.lock(session_id)
+
+    async def display_status(self, run: RunSummary | None) -> DisplayStatus:
+        return (await self.run_view(run, detail=False))["display_status"]
+
+    async def run_view(self, run: RunSummary | None, *, detail: bool) -> RunView:
+        if run is None:
+            return RunView(display_status="idle", allowed_actions=[])
+        status = run["status"]
+        if status == "running":
+            signal = self._cancel.get(run["run_id"])
+            display: DisplayStatus = (
+                "cancelling" if signal is not None and signal.is_set() else "running"
+            )
+            return RunView(
+                display_status=display,
+                allowed_actions=["run.cancel"] if display == "running" else [],
+            )
+        if status in {"completed", "failed", "cancelled"}:
+            return RunView(
+                display_status=status,
+                allowed_actions=[],
+            )
+        if status != "interrupted":
+            return RunView(
+                display_status="interrupted",
+                allowed_actions=["run.dismiss"],
+                reason_code="run_state_changed",
+            )
+        try:
+            async with self._snapshot_capacity:
+                snapshot = await self.graph.aget_state(
+                    {"configurable": {"thread_id": run["run_id"]}}
+                )
+        except Exception:  # noqa: BLE001 - a broken snapshot cannot authorize actions
+            logger.warning("[run] snapshot_unavailable run_id=%s", run["run_id"])
+            return RunView(
+                display_status="interrupted",
+                allowed_actions=["run.dismiss"],
+                reason_code="snapshot_unavailable",
+            )
+        state = getattr(snapshot, "values", {})
+        if (
+            snapshot is None
+            or not isinstance(state, dict)
+            or any(
+                key in state and state[key] != run[key]
+                for key in ("session_id", "run_id")
+            )
+        ):
+            return RunView(
+                display_status="interrupted",
+                allowed_actions=["run.dismiss"],
+                reason_code="run_state_changed",
+            )
+        parsed = parse_approval(snapshot, detail=detail)
+        if parsed is not None:
+            approval, expired = parsed
+            actions = (
+                ["reject", "run.dismiss"]
+                if expired
+                else ["approve", "reject", "run.dismiss"]
+            )
+            result = RunView(display_status="waiting_approval", allowed_actions=actions)
+            if detail:
+                result["approval"] = approval
+            if expired:
+                result["reason_code"] = "approval_expired"
+            return result
+        if (
+            getattr(snapshot, "interrupts", ())
+            or state.get("pending_approval") is not None
+            or "approval_gate" in (getattr(snapshot, "next", ()) or ())
+        ):
+            return RunView(
+                display_status="interrupted",
+                allowed_actions=["run.dismiss"],
+                reason_code="run_state_changed",
+            )
+        return RunView(
+            display_status="interrupted", allowed_actions=["run.resume", "run.dismiss"]
+        )
+
+    async def summarize_sessions(self, sessions: list[Session]) -> list[dict]:
+        runs = await asyncio.to_thread(
+            self.runs.latest_by_session, [s["session_id"] for s in sessions]
+        )
+
+        async def summarize(session: Session) -> dict:
+            run = runs.get(session["session_id"])
+            display = await self.display_status(run)
+            return {**session, "display_status": display}
+
+        return await asyncio.gather(*(summarize(session) for session in sessions))
 
     async def submit(self, *, session_id: UUID, text: str) -> dict:
         sid = str(session_id)
@@ -105,7 +208,10 @@ class AgentService:
             raise ConflictError("run_open")
 
         user = await asyncio.to_thread(
-            self.conversations.append_user, sid, text=text, agent_type=session["agent_type"]
+            self.conversations.append_user,
+            sid,
+            text=text,
+            agent_type=session["agent_type"],
         )
         try:
             touch = getattr(self.sessions, "touch", None)
@@ -151,7 +257,9 @@ class AgentService:
             self.hub.emit(sid, message_appended_event(sid, user))
             self.hub.emit(sid, run_status_event(sid, run["run_id"], "running"))
         except Exception:  # noqa: BLE001 - the run is already scheduled
-            logger.warning("[run] submission_notification_failed run_id=%s", run["run_id"])
+            logger.warning(
+                "[run] submission_notification_failed run_id=%s", run["run_id"]
+            )
         return {
             "run_id": run["run_id"],
             "user_message_id": user["message_id"],
@@ -180,7 +288,7 @@ class AgentService:
                 if signal.is_set():
                     raise asyncio.CancelledError
                 if interruption is not None:
-                    await self._publish_interruption(sid, run, interruption)
+                    await self._publish_interruption(sid, run)
                     return
             except asyncio.CancelledError:
                 if sid in self.scheduler.stopping or (
@@ -226,9 +334,7 @@ class AgentService:
                 session, run, emitter, cancel=self._cancel[run["run_id"]], resume=resume
             )
 
-    async def _publish_interruption(
-        self, sid: str, run: Run, interruption: dict
-    ) -> None:
+    async def _publish_interruption(self, sid: str, run: Run) -> None:
         run_id = run["run_id"]
         async with self._lock(sid):
             current = await asyncio.to_thread(self.runs.get, run_id)
@@ -237,26 +343,28 @@ class AgentService:
             if self._tasks.get(sid) is asyncio.current_task():
                 self._tasks.pop(sid, None)
             self._cancel.pop(run_id, None)
-        self.hub.emit(
-            sid,
-            run_status_event(sid, run_id, "interrupted", approval=interruption),
-        )
+            if current is None or current["status"] not in {"running", "interrupted"}:
+                return
+            current["status"] = "interrupted"
+            view = await self.run_view(current, detail=True)
+            self.hub.emit(sid, run_status_event(sid, run_id, "interrupted", **view))
 
     async def cancel(self, *, session_id: UUID, run_id: UUID) -> dict:
         sid, rid = str(session_id), str(run_id)
-        run = await asyncio.to_thread(self.runs.get, rid)
-        if run is None or run["session_id"] != sid:
-            raise NotFoundError("run_not_found")
-        signal = self._cancel.get(rid)
-        if run["status"] != "running" or signal is None:
-            raise ConflictError("run_not_cancellable")
-        if not signal.is_set():
-            signal.set()
-            execution = self.scheduler.executions.get(rid)
-            if execution is not None and not execution.done():
-                execution.cancel()
-            self.hub.emit(sid, run_status_event(sid, rid, "cancelling"))
-        return {"status": "cancelling"}
+        async with self._lock(sid):
+            run = await asyncio.to_thread(self.runs.get, rid)
+            if run is None or run["session_id"] != sid:
+                raise NotFoundError("run_not_found")
+            signal = self._cancel.get(rid)
+            if run["status"] != "running" or signal is None:
+                raise ConflictError("run_not_cancellable")
+            if not signal.is_set():
+                signal.set()
+                execution = self.scheduler.executions.get(rid)
+                if execution is not None and not execution.done():
+                    execution.cancel()
+                self.hub.emit(sid, run_status_event(sid, rid, "cancelling"))
+            return {"status": "cancelling"}
 
     @staticmethod
     def _cancelled_result(emitter: RunEmitter) -> dict:
@@ -328,7 +436,14 @@ class AgentService:
             task = self._tasks.get(sid)
             if task is not None and not task.done():
                 raise ConflictError("run_busy")
-            await validate_approval(self.graph, rid, interrupt_id)
+            view = await self.run_view(run, detail=True)
+            approval = view.get("approval")
+            if approval is None:
+                raise ConflictError(view.get("reason_code", "approval_required"))
+            if approval["interrupt_id"] != interrupt_id:
+                raise ConflictError("interrupt_not_found")
+            if decision not in view["allowed_actions"]:
+                raise ConflictError(view.get("reason_code", "run_not_approvable"))
             session = await asyncio.to_thread(self.sessions.get, sid)
             if session is None:
                 raise NotFoundError("session_not_found")
@@ -358,12 +473,12 @@ class AgentService:
             regenerating = text is not None or run["status"] == "cancelled"
             if not regenerating and run["status"] != "interrupted":
                 raise ConflictError("run_not_resumable")
-            if not regenerating and run["status"] == "interrupted":
-                snapshot = await self.graph.aget_state(
-                    {"configurable": {"thread_id": rid}}
-                )
-                if getattr(snapshot, "interrupts", ()):
+            if not regenerating:
+                view = await self.run_view(run, detail=False)
+                if view["display_status"] == "waiting_approval":
                     raise ConflictError("approval_required")
+                if "run.resume" not in view["allowed_actions"]:
+                    raise ConflictError(view.get("reason_code", "run_not_resumable"))
             task = self._tasks.get(sid)
             if task is not None:
                 raise ConflictError("run_busy")
@@ -467,27 +582,16 @@ class AgentService:
         revision = await asyncio.to_thread(self.conversations.last_seq, session_id)
         open_run = await asyncio.to_thread(self.runs.get_open, session_id)
         active_run = None
-        if open_run is not None:
-            run_id = open_run["run_id"]
-            status = open_run["status"]
-            signal = self._cancel.get(run_id)
-            if status == "running" and signal is not None and signal.is_set():
-                status = "cancelling"
-            active_run = {"run_id": run_id, "status": status}
-            if status == "interrupted":
-                try:
-                    snapshot = await self.graph.aget_state(
-                        {"configurable": {"thread_id": run_id}}
-                    )
-                    interruption = snapshot_interrupt(snapshot)
-                except Exception:
-                    logger.exception(
-                        "[run] interrupt snapshot failed run_id=%s", run_id
-                    )
-                    interruption = None
-                if interruption is not None:
-                    active_run["interrupt"] = interruption
-                    active_run["approval"] = interruption
+        if open_run is not None and open_run["status"] in {"running", "interrupted"}:
+            active_run = {
+                "run_id": open_run["run_id"],
+                "status": open_run["status"],
+                **(await self.run_view(open_run, detail=True)),
+            }
+            if active_run["display_status"] == "cancelling":
+                active_run["status"] = "cancelling"
+            if "approval" in active_run:
+                active_run["interrupt"] = active_run["approval"]
         return {
             "type": "session.snapshot",
             "session_id": session_id,

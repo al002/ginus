@@ -1,9 +1,10 @@
 """Session metadata over the local HTTP API."""
 
-from typing import Literal
+import asyncio
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 
 from ginus.api.dependencies import AgentServiceDep, SessionsDep
 from ginus.api.schemas import SessionResponse, SessionUpdate
@@ -12,15 +13,24 @@ from ginus.errors import NotFoundError
 router = APIRouter(prefix="/v1/sessions", tags=["sessions"])
 
 
-@router.get("", response_model=list[SessionResponse])
-def list_sessions(
+@router.get("")
+async def list_sessions(
     repository: SessionsDep,
+    service: AgentServiceDep,
     deletion_state: Literal["active", "deleting"] | None = None,
-):
-    return repository.list(deletion_state=deletion_state)
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[SessionResponse]:
+    sessions = await asyncio.to_thread(
+        repository.list, deletion_state=deletion_state, limit=limit, offset=offset
+    )
+    summaries = await service.summarize_sessions(sessions)
+    return [SessionResponse.model_validate(item) for item in summaries]
 
 
-@router.get("/{session_id}", response_model=SessionResponse)
+@router.get(
+    "/{session_id}", response_model=SessionResponse, response_model_exclude_unset=True
+)
 def get_session(session_id: UUID, repository: SessionsDep):
     session = repository.get(str(session_id))
     if session is None:
@@ -28,7 +38,9 @@ def get_session(session_id: UUID, repository: SessionsDep):
     return session
 
 
-@router.patch("/{session_id}", response_model=SessionResponse)
+@router.patch(
+    "/{session_id}", response_model=SessionResponse, response_model_exclude_unset=True
+)
 async def update_session(
     session_id: UUID, payload: SessionUpdate, service: AgentServiceDep
 ):

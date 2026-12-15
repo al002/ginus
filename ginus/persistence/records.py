@@ -70,13 +70,16 @@ class Task(TypedDict):
     updated_at: str
 
 
-class Run(TypedDict):
+class RunSummary(TypedDict):
     session_id: str
     run_id: str
+    status: Literal["running", "interrupted", "completed", "failed", "cancelled"]
+
+
+class Run(RunSummary):
     user_message_id: str
     model: str
     agent_type: AgentMode
-    status: Literal["running", "interrupted", "completed", "cancelled", "failed"]
     error_code: str | None
     created_at: str
     updated_at: str

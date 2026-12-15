@@ -120,6 +120,7 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
                 )
         except PolicyApprovalRequired as pending:
             proposal = _proposal(pending)
+            proposal["execution_scope"] = call.get("execution_scope")
             if proposal["action_key"] not in rejected:
                 return {
                     "pending_approval": proposal,

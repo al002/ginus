@@ -4,6 +4,8 @@ Session metadata lives in SQLite; message files, checkpoints and task
 execution belong to the session service and the agent runtime.
 """
 
+from __future__ import annotations
+
 import json
 import sqlite3
 from datetime import UTC, datetime
@@ -69,15 +71,37 @@ class SessionRepository:
                 raise
             return self._to_session(row)
 
-    def list(self, *, deletion_state: str | None = None) -> list[Session]:
+    def list(
+        self,
+        *,
+        deletion_state: str | None = None,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> list[Session]:
         query = "SELECT * FROM sessions"
         parameters: tuple = ()
         if deletion_state is not None:
             query += " WHERE deletion_state = ?"
             parameters = (deletion_state,)
         query += " ORDER BY updated_at DESC, session_id"
+        if limit is not None or offset:
+            query += " LIMIT ? OFFSET ?"
+            parameters += (limit if limit is not None else -1, offset)
         with read_connection(self.database_path) as connection:
             rows = connection.execute(query, parameters).fetchall()
+        return [self._to_session(row) for row in rows]
+
+    def list_for_task(
+        self, task_id: str, *, before: tuple[str, str] | None, take: int
+    ) -> list[Session]:
+        query = "SELECT * FROM sessions WHERE task_id = ? AND deletion_state = 'active'"
+        parameters: tuple = (task_id,)
+        if before is not None:
+            query += " AND (created_at, session_id) < (?, ?)"
+            parameters += before
+        query += " ORDER BY created_at DESC, session_id DESC LIMIT ?"
+        with read_connection(self.database_path) as connection:
+            rows = connection.execute(query, (*parameters, take)).fetchall()
         return [self._to_session(row) for row in rows]
 
     def get(self, session_id: str) -> Session | None:

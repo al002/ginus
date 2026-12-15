@@ -1,12 +1,23 @@
 """Serializable LangGraph state for one agent run."""
 
 from dataclasses import dataclass
-from typing import Annotated, TypedDict
+from typing import Annotated, Literal, TypedDict
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph.message import add_messages
 
 from ginus.tools.errors import Source
+
+DisplayStatus = Literal[
+    "idle",
+    "running",
+    "cancelling",
+    "interrupted",
+    "waiting_approval",
+    "completed",
+    "failed",
+    "cancelled",
+]
 
 
 class Usage(TypedDict):

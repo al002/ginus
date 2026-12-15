@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from ginus.agent.state import Usage
+from ginus.agent.state import DisplayStatus, Usage
 
 
 class EventHub(Protocol):
@@ -15,18 +15,26 @@ def run_status_event(
     *,
     tool_name: str | None = None,
     usage: Usage | None = None,
-    interrupt: dict | None = None,
     approval: dict | None = None,
+    display_status: DisplayStatus | None = None,
+    allowed_actions: list[str] | None = None,
+    reason_code: str | None = None,
 ) -> dict:
+    display_status = display_status or _display_for_phase(phase)
+    if allowed_actions is None:
+        allowed_actions = ["run.cancel"] if display_status == "running" else []
     return {
         "type": "run.status",
         "session_id": session_id,
         "run_id": run_id,
         "phase": phase,
+        "display_status": display_status,
+        "allowed_actions": allowed_actions,
+        "reason_code": reason_code,
         "tool_name": tool_name,
         "usage": usage,
-        "interrupt": interrupt,
-        "approval": approval if approval is not None else interrupt,
+        "interrupt": approval,
+        "approval": approval,
     }
 
 
@@ -77,3 +85,13 @@ class RunEmitter:
     @property
     def streamed_text(self) -> str:
         return "".join(self._fragments)
+
+
+def _display_for_phase(phase: str) -> DisplayStatus:
+    if phase == "cancelling":
+        return "cancelling"
+    if phase == "interrupted":
+        return "interrupted"
+    if phase in {"completed", "failed", "cancelled"}:
+        return phase
+    return "running"

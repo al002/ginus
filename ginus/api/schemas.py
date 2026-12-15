@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from ginus.agent.state import DisplayStatus
 from ginus.services.task_schedule import TaskConfig
 
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -200,6 +201,7 @@ class TaskResponse(TaskConfig):
 
 
 class SessionResponse(BaseModel):
+    display_status: DisplayStatus | None = None
     task_id: UUID | None
     session_id: UUID
     workspace_id: UUID
@@ -211,3 +213,12 @@ class SessionResponse(BaseModel):
     deletion_state: Literal["active", "deleting"]
     created_at: datetime
     updated_at: datetime
+
+
+class TaskSessionSummary(SessionResponse):
+    display_status: DisplayStatus
+
+
+class TaskSessionPage(BaseModel):
+    items: list[TaskSessionSummary]
+    next_cursor: str | None

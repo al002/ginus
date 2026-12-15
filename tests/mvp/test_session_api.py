@@ -87,7 +87,12 @@ def test_list_get_update_delete_and_restart(app, tmp_path):
             assert created[field] == session[field]
         assert created["extra_roots"] == []
         assert created["deletion_state"] == "active"
-        assert client.get("/v1/sessions").json() == [created]
+        summary = created | {"display_status": "idle"}
+        assert client.get("/v1/sessions").json() == [summary]
+        assert client.get("/v1/sessions?limit=1").json() == [summary]
+        assert client.get("/v1/sessions?offset=1").json() == []
+        for query in ("limit=0", "limit=101", "offset=-1"):
+            assert client.get(f"/v1/sessions?{query}").status_code == 422
         response = client.patch(path, json={"title": "  Renamed  "})
         assert response.status_code == 200
         updated = response.json()
@@ -233,7 +238,9 @@ def test_failed_delete_can_be_retried(client, session, app, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(SessionRepository, "delete", fail_delete)
-        with pytest.raises(sqlite3.OperationalError, match="temporary deletion failure"):
+        with pytest.raises(
+            sqlite3.OperationalError, match="temporary deletion failure"
+        ):
             client.delete(path)
     assert repository.get(session["session_id"])["deletion_state"] == "deleting"
     assert client.delete(path).status_code == 204

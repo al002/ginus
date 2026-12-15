@@ -1,13 +1,16 @@
 """Serialize task changes and launch each invocation in a fresh session."""
 
 import asyncio
+import base64
+import json
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Literal, TypedDict
 from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
-from ginus.errors import AppError, NotFoundError
+from ginus.errors import AppError, InvalidError, NotFoundError
 from ginus.persistence.app_db.tasks import TaskRepository
 from ginus.persistence.records import Task
 from ginus.services.agent import AgentService
@@ -15,6 +18,40 @@ from ginus.services.sessions import SessionService
 from ginus.services.task_schedule import TaskConfig
 
 logger = logging.getLogger("ginus")
+
+
+class HistoryPage(TypedDict):
+    items: list[dict]
+    next_cursor: str | None
+
+
+def encode_cursor(task_id: str, created_at: str, session_id: str) -> str:
+    raw = json.dumps([task_id, created_at, session_id], separators=(",", ":"))
+    return base64.urlsafe_b64encode(raw.encode()).decode("ascii")
+
+
+def decode_cursor(cursor: str, *, task_id: str) -> tuple[str, str]:
+    try:
+        if not isinstance(cursor, str) or not 1 <= len(cursor) <= 512:
+            raise ValueError
+        raw = base64.b64decode(cursor, altchars=b"-_", validate=True)
+        if base64.urlsafe_b64encode(raw).decode("ascii") != cursor:
+            raise ValueError
+        match json.loads(raw.decode("utf-8")):
+            case [str(owner), str(created_at), str(sid)]:
+                if (
+                    owner != task_id
+                    or str(UUID(owner)) != owner
+                    or str(UUID(sid)) != sid
+                ):
+                    raise ValueError
+                if datetime.fromisoformat(created_at).tzinfo is None:
+                    raise ValueError
+                return created_at, sid
+            case _:
+                raise ValueError
+    except (ValueError, TypeError, UnicodeError, OverflowError):
+        raise InvalidError("invalid_cursor") from None
 
 
 class LaunchAccepted(TypedDict):
@@ -87,6 +124,26 @@ class TaskService:
         if task is None:
             raise NotFoundError("task_not_found")
         return task
+
+    async def history(
+        self, task_id: UUID, *, cursor: str | None = None, limit: int = 20
+    ) -> HistoryPage:
+        await asyncio.to_thread(self.get_task, task_id)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise InvalidError("invalid_limit")
+        key = str(task_id)
+        before = decode_cursor(cursor, task_id=key) if cursor is not None else None
+        page = await asyncio.to_thread(
+            self.agent.sessions.list_for_task, key, before=before, take=limit + 1
+        )
+        next_cursor = None
+        if len(page) > limit:
+            page = page[:limit]
+            last = page[-1]
+            next_cursor = encode_cursor(key, last["created_at"], last["session_id"])
+        return HistoryPage(
+            items=await self.agent.summarize_sessions(page), next_cursor=next_cursor
+        )
 
     async def create(self, values: TaskConfig) -> Task:
         task = await asyncio.to_thread(self.repository.create, values)
