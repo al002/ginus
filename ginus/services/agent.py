@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from typing import NotRequired, TypedDict
+from datetime import UTC, datetime
+from typing import Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -34,7 +35,13 @@ from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
 from ginus.persistence.conversations import ConversationStore
 from ginus.persistence.records import Run, RunSummary, Session
-from ginus.services.approval import ApprovalView, parse_approval
+from ginus.services.approval import (
+    ApprovalAnswer,
+    ApprovalStateChanged,
+    ApprovalView,
+    parse_approval,
+    validate_approval,
+)
 from ginus.services.execution import GraphExecutor
 from ginus.services.publication import ResultPublisher, build_content
 from ginus.services.recovery import reconcile
@@ -52,6 +59,18 @@ class RunView(TypedDict):
     approval: NotRequired[ApprovalView]
 
 
+def _approval_view(approval: ApprovalView, expired: bool, *, detail: bool) -> RunView:
+    actions = (
+        ["reject", "run.dismiss"] if expired else ["approve", "reject", "run.dismiss"]
+    )
+    view = RunView(display_status="waiting_approval", allowed_actions=actions)
+    if detail:
+        view["approval"] = approval
+    if expired:
+        view["reason_code"] = "approval_expired"
+    return view
+
+
 class AgentService:
     def __init__(
         self,
@@ -66,7 +85,9 @@ class AgentService:
         factory: RunFactory,
         limits: Limits,
         max_concurrent_runs: int = 2,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self.clock = clock
         self.graph = graph
         self.saver = saver
         self.hub = hub
@@ -140,20 +161,10 @@ class AgentService:
                 allowed_actions=["run.dismiss"],
                 reason_code="run_state_changed",
             )
-        parsed = parse_approval(snapshot, detail=detail)
+        parsed = parse_approval(snapshot, detail=detail, now=self.clock())
         if parsed is not None:
             approval, expired = parsed
-            actions = (
-                ["reject", "run.dismiss"]
-                if expired
-                else ["approve", "reject", "run.dismiss"]
-            )
-            result = RunView(display_status="waiting_approval", allowed_actions=actions)
-            if detail:
-                result["approval"] = approval
-            if expired:
-                result["reason_code"] = "approval_expired"
-            return result
+            return _approval_view(approval, expired, detail=detail)
         if (
             getattr(snapshot, "interrupts", ())
             or state.get("pending_approval") is not None
@@ -266,10 +277,13 @@ class AgentService:
             "status": "running",
         }
 
-    async def _execute(self, session: Session, run: Run, *, resume=None) -> None:
+    async def _execute(
+        self, session: Session, run: Run, *, resume: ApprovalAnswer | None = None
+    ) -> None:
         sid = run["session_id"]
         run_id = run["run_id"]
         emitter = RunEmitter(self.hub, sid, run_id)
+        execution = None
         signal = None
         try:
             signal = self._cancel[run_id]
@@ -284,11 +298,27 @@ class AgentService:
                     self._execute_graph(session, run, emitter, resume=resume)
                 )
                 self.scheduler.executions[run_id] = execution
-                result, checkpointed, interruption = await execution
+                try:
+                    result, checkpointed, interruption = await execution
+                except ApprovalStateChanged as error:
+                    await self._publish_interruption(sid, run, reason_code=error.code)
+                    return
+                except RunAssemblyError:
+                    if resume is None:
+                        raise
+                    await self._publish_interruption(
+                        sid, run, reason_code="run_state_changed"
+                    )
+                    return
                 if signal.is_set():
                     raise asyncio.CancelledError
                 if interruption is not None:
-                    await self._publish_interruption(sid, run)
+                    await self._publish_interruption(sid, run, interruption)
+                    return
+                if result is None:
+                    await self._publish_interruption(
+                        sid, run, reason_code="run_state_changed"
+                    )
                     return
             except asyncio.CancelledError:
                 if sid in self.scheduler.stopping or (
@@ -297,18 +327,16 @@ class AgentService:
                     raise
                 result = self._cancelled_result(emitter)
                 checkpointed = False
-                interruption = None
             except RunAssemblyError as error:
                 result = failed_result(error.code, retryable=error.retryable)
                 checkpointed = False
-                interruption = None
             except Exception:
                 logger.exception("[run] unhandled failure run_id=%s", run_id)
                 result = failed_result("internal_error")
                 checkpointed = False
-                interruption = None
             finally:
-                self.scheduler.executions.pop(run_id, None)
+                if self.scheduler.executions.get(run_id) is execution:
+                    self.scheduler.executions.pop(run_id, None)
 
             publication = asyncio.create_task(
                 self.publisher.publish_result(sid, run, result, checkpointed)
@@ -325,29 +353,60 @@ class AgentService:
                 self._cancel.pop(run_id, None)
 
     async def _execute_graph(
-        self, session: Session, run: Run, emitter: RunEmitter, *, resume=None
-    ):
+        self,
+        session: Session,
+        run: Run,
+        emitter: RunEmitter,
+        *,
+        resume: ApprovalAnswer | None = None,
+    ) -> tuple[dict | None, bool, ApprovalView | None]:
         emitter.status("queued")
         async with self.scheduler.capacity:
             emitter.status("running")
+            if resume:
+                current = await asyncio.to_thread(self.sessions.get, run["session_id"])
+                if not current or current.get("deletion_state") != "active":
+                    raise ApprovalStateChanged()
+                session = current
             return await self.executor.execute(
                 session, run, emitter, cancel=self._cancel[run["run_id"]], resume=resume
             )
 
-    async def _publish_interruption(self, sid: str, run: Run) -> None:
-        run_id = run["run_id"]
+    async def _publish_interruption(
+        self,
+        sid: str,
+        run: Run,
+        interruption: ApprovalView | None = None,
+        *,
+        reason_code: str | None = None,
+    ) -> None:
+        rid = run["run_id"]
         async with self._lock(sid):
-            current = await asyncio.to_thread(self.runs.get, run_id)
-            if current is not None and current["status"] == "running":
-                await asyncio.to_thread(self.runs.mark_interrupted, run_id)
-            if self._tasks.get(sid) is asyncio.current_task():
-                self._tasks.pop(sid, None)
-            self._cancel.pop(run_id, None)
-            if current is None or current["status"] not in {"running", "interrupted"}:
+            if (
+                self._tasks.get(sid) is not asyncio.current_task()
+                or sid in self.scheduler.stopping
+            ):
                 return
-            current["status"] = "interrupted"
-            view = await self.run_view(current, detail=True)
-            self.hub.emit(sid, run_status_event(sid, run_id, "interrupted", **view))
+            if self._cancel[rid].is_set():
+                raise asyncio.CancelledError
+            if not await asyncio.to_thread(self.runs.mark_interrupted, rid):
+                return
+            self._tasks.pop(sid)
+            self.scheduler.executions.pop(rid, None)
+            self._cancel.pop(rid)
+            if interruption:
+                expired = (
+                    datetime.fromisoformat(interruption["value"]["expires_at"])
+                    <= self.clock()
+                )
+                view = _approval_view(interruption, expired, detail=True)
+            else:
+                view = RunView(
+                    display_status="interrupted",
+                    allowed_actions=["run.dismiss"],
+                    reason_code=reason_code or "run_state_changed",
+                )
+            self.hub.emit(sid, run_status_event(sid, rid, "interrupted", **view))
 
     async def cancel(self, *, session_id: UUID, run_id: UUID) -> dict:
         sid, rid = str(session_id), str(run_id)
@@ -383,7 +442,7 @@ class AgentService:
             run = await asyncio.to_thread(self.runs.get, rid)
             if run is None or run["session_id"] != sid:
                 raise NotFoundError("run_not_found")
-            if run["status"] != "interrupted":
+            if run["status"] != "interrupted" or sid in self._tasks:
                 raise ConflictError("run_not_dismissable")
             if not await asyncio.to_thread(self.conversations.has_assistant, sid, rid):
                 record = await asyncio.to_thread(
@@ -420,7 +479,7 @@ class AgentService:
         session_id: UUID,
         run_id: UUID,
         interrupt_id: str,
-        decision: str,
+        decision: Literal["approve", "reject"],
     ) -> dict:
         """Resume one approval interrupt after validating its checkpoint ID."""
 
@@ -431,30 +490,37 @@ class AgentService:
             run = await asyncio.to_thread(self.runs.get, rid)
             if run is None or run["session_id"] != sid:
                 raise NotFoundError("run_not_found")
-            if run["status"] != "interrupted":
+            if (
+                run["status"] != "interrupted"
+                or sid in self._tasks
+                or rid in self.scheduler.executions
+            ):
                 raise ConflictError("run_not_approvable")
-            task = self._tasks.get(sid)
-            if task is not None and not task.done():
-                raise ConflictError("run_busy")
-            view = await self.run_view(run, detail=True)
-            approval = view.get("approval")
-            if approval is None:
-                raise ConflictError(view.get("reason_code", "approval_required"))
-            if approval["interrupt_id"] != interrupt_id:
-                raise ConflictError("interrupt_not_found")
-            if decision not in view["allowed_actions"]:
-                raise ConflictError(view.get("reason_code", "run_not_approvable"))
             session = await asyncio.to_thread(self.sessions.get, sid)
             if session is None:
                 raise NotFoundError("session_not_found")
-            if session.get("deletion_state") == "deleting":
+            if sid in self.scheduler.stopping or session["deletion_state"] != "active":
                 raise ConflictError("session_deleting")
-            claimed = await asyncio.to_thread(self.runs.claim_resume, rid)
+            pending = await validate_approval(
+                self.graph, rid, interrupt_id, session_id=sid
+            )
+            if decision == "approve" and self.clock() >= datetime.fromisoformat(
+                pending["expires_at"]
+            ):
+                raise ConflictError("approval_expired")
+            claimed = await asyncio.to_thread(
+                self.runs.claim_decision, session_id=sid, run_id=rid
+            )
             if claimed is None:
                 raise ConflictError("run_not_approvable")
-            self.scheduler.start(
-                sid, rid, self._execute(session, claimed, resume=decision)
-            )
+            answer = ApprovalAnswer(interrupt_id, decision, pending)
+            execution = self._execute(session, claimed, resume=answer)
+            try:
+                self.scheduler.start(sid, rid, execution)
+            except Exception:
+                execution.close()
+                await asyncio.to_thread(self.runs.mark_interrupted, rid)
+                raise
         self.hub.emit(sid, run_status_event(sid, rid, "running"))
         return {"run_id": rid, "status": "running"}
 

@@ -264,7 +264,7 @@ def test_expired_approval_is_rejected():
     decision = engine.verify_approval(request, grant)
 
     assert decision.effect == "deny"
-    assert decision.reason_code == "approval_stale"
+    assert decision.reason_code == "approval_expired"
 
 
 def test_empty_capabilities_are_denied():

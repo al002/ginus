@@ -366,12 +366,13 @@ class PolicyEngine:
         decision = self.evaluate(request)
         if decision.effect == "deny":
             return decision
+        expired = self._now() >= _as_utc(grant.expires_at)
         if (
             grant.session_id != request.session_id
             or grant.run_id != request.run_id
             or grant.tool_call_id != request.tool_call_id
             or grant.request_digest != decision.request_digest
-            or self._now() >= _as_utc(grant.expires_at)
+            or expired
             or (
                 decision.approval is not None
                 and _as_utc(grant.expires_at)
@@ -381,7 +382,7 @@ class PolicyEngine:
             return self._decision(
                 request,
                 effect="deny",
-                reason_code="approval_stale",
+                reason_code="approval_expired" if expired else "approval_stale",
                 rule_id="approval-validation",
                 request_digest=decision.request_digest,
             )

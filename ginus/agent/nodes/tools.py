@@ -16,11 +16,12 @@ from ginus.agent.nodes.finalize import terminal_result
 from ginus.agent.runtime import RunContext
 from ginus.agent.state import RunState
 from ginus.policy import ApprovalGrant
+from ginus.tools.builtin.write_file import WRITE_IMPACT
 from ginus.tools.dispatcher import PolicyApprovalRequired
 from ginus.tools.errors import ToolResult, tool_error
 
 
-async def prepare_tools_node(state: RunState):
+async def prepare_tools_node(state: RunState) -> dict:
     if state.pending_tool_calls:
         return {}
     last = state.messages[-1]
@@ -34,14 +35,14 @@ async def prepare_tools_node(state: RunState):
     }
 
 
-async def approval_gate_node(state: RunState):
+async def approval_gate_node(state: RunState) -> dict:
     answer = interrupt(state.pending_approval)
-    if answer not in {"approve", "reject"}:
+    if answer not in ("approve", "reject"):
         return {"approval_decision": "invalid"}
     return {"approval_decision": answer}
 
 
-async def tools_node(state: RunState, runtime: Runtime[RunContext]):
+async def tools_node(state: RunState, runtime: Runtime[RunContext]) -> dict:
     context: RunContext = runtime.context
     budget = Budget(state.usage, context.limits, context.deadline)
     sources = list(state.sources)
@@ -52,6 +53,7 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
 
     context.check_cancelled()
     if not budget.can_call_tool():
+        call = calls[0]
         return {
             "messages": [
                 _tool_message(
@@ -60,9 +62,10 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
                     tool_error("tool_budget_exhausted"),
                     context.limits,
                 )
-                for call in calls
             ],
-            "pending_tool_calls": [],
+            "pending_tool_calls": calls[1:],
+            "approval_decision": None,
+            "pending_approval": None,
         }
     if budget.remaining() <= 0:
         return {
@@ -119,9 +122,9 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
                     execution_scope=call.get("execution_scope", ""),
                 )
         except PolicyApprovalRequired as pending:
-            proposal = _proposal(pending)
-            proposal["execution_scope"] = call.get("execution_scope")
+            proposal = _proposal(pending, execution_scope=call["execution_scope"])
             if proposal["action_key"] not in rejected:
+                budget.add_active(started)
                 return {
                     "pending_approval": proposal,
                     "approval_decision": None,
@@ -129,6 +132,7 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
                 }
             result = _rejection(proposal, skipped)
         except TimeoutError:
+            budget.add_active(started)
             return {
                 "usage": budget.usage,
                 "result": terminal_result(state, "failed", "active_time_exhausted"),
@@ -159,7 +163,7 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]):
     }
 
 
-def _proposal(pending: PolicyApprovalRequired) -> dict:
+def _proposal(pending: PolicyApprovalRequired, *, execution_scope: str) -> dict:
     request, decision = pending.request, pending.decision
     # A new call ID or a change in filesystem facts must not reset a refusal.
     actions = [
@@ -170,6 +174,7 @@ def _proposal(pending: PolicyApprovalRequired) -> dict:
     assert decision.approval is not None
     proposal = {
         "type": "tool_approval",
+        "execution_scope": execution_scope,
         "tool_name": request.tool_name,
         "tool_call_id": request.tool_call_id,
         "action_key": hashlib.sha256(encoded).hexdigest(),
@@ -181,17 +186,21 @@ def _proposal(pending: PolicyApprovalRequired) -> dict:
     if request.tool_name == "write_file":
         use = request.capabilities[0]
         content = use.normalized_arguments["content"]
+        proposal["precondition"] = use.facts["precondition"]
         proposal["preview"] = {
             "operation": use.facts["operation"],
-            "bytes": len(content.encode()),
-            "text": content[:2000],
-            "truncated": len(content) > 2000,
+            "bytes": use.facts["bytes"],
+            "text": content,
+            "impact": WRITE_IMPACT[use.facts["operation"]],
         }
     return proposal
 
 
 def _rejection(proposal: dict, skipped: list[str]) -> ToolResult:
-    if proposal["tool_name"] == "write_file":
+    if (
+        proposal["tool_name"] == "write_file"
+        and proposal["target"]["path"] not in skipped
+    ):
         skipped.append(proposal["target"]["path"])
     return tool_error(
         "approval_rejected",

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Protocol
 
 from ginus.agent.state import DisplayStatus, Usage
@@ -15,7 +16,7 @@ def run_status_event(
     *,
     tool_name: str | None = None,
     usage: Usage | None = None,
-    approval: dict | None = None,
+    approval: Mapping[str, object] | None = None,
     display_status: DisplayStatus | None = None,
     allowed_actions: list[str] | None = None,
     reason_code: str | None = None,

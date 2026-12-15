@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 from ginus.agent.budget import Limits
-from ginus.agent.factory import RunFactory
+from ginus.agent.factory import POLICY_VERSION, RunFactory
 from ginus.agent.graph import build_graph
 from ginus.api.routes.configuration import router as configuration_router
 from ginus.api.routes.credentials import router as credentials_router
@@ -37,6 +37,7 @@ from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.tasks import TaskRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
 from ginus.persistence.conversations import ConversationStore
+from ginus.policy import PolicyEngine
 from ginus.services.agent import AgentService
 from ginus.services.sessions import SessionService
 from ginus.services.tasks import TaskLaunchError, TaskService
@@ -68,6 +69,7 @@ def create_app(
             limits = Limits()
             hub = SubscriptionHub()
             service = AgentService(
+                clock=clock,
                 graph=build_graph(checkpointer),
                 saver=checkpointer,
                 hub=hub,
@@ -76,6 +78,9 @@ def create_app(
                 sessions=SessionRepository(database_path),
                 workspaces=WorkspaceRepository(database_path),
                 factory=RunFactory(
+                    policy=PolicyEngine.default(
+                        version=str(POLICY_VERSION), clock=clock
+                    ),
                     database_path=database_path,
                     credentials_path=credentials_file,
                     config_path=config_file,

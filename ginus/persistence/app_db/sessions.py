@@ -6,6 +6,7 @@ execution belong to the session service and the agent runtime.
 
 from __future__ import annotations
 
+import builtins
 import json
 import sqlite3
 from datetime import UTC, datetime
@@ -77,7 +78,7 @@ class SessionRepository:
         deletion_state: str | None = None,
         limit: int | None = None,
         offset: int = 0,
-    ) -> list[Session]:
+    ) -> builtins.list[Session]:
         query = "SELECT * FROM sessions"
         parameters: tuple = ()
         if deletion_state is not None:
@@ -93,7 +94,7 @@ class SessionRepository:
 
     def list_for_task(
         self, task_id: str, *, before: tuple[str, str] | None, take: int
-    ) -> list[Session]:
+    ) -> builtins.list[Session]:
         query = "SELECT * FROM sessions WHERE task_id = ? AND deletion_state = 'active'"
         parameters: tuple = (task_id,)
         if before is not None:

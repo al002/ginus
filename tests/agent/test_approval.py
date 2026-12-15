@@ -87,8 +87,8 @@ def test_reviewed_create_cannot_overwrite_new_file(tmp_path):
         run, model = runner(tmp_path, [write("a", "a", "好" * 2001)])
         pending = await run()
         preview = pending["__interrupt__"][0].value["preview"]
-        assert preview["bytes"] == 6003 and preview["truncated"]
-        assert len(preview["text"]) == 2000
+        assert preview["bytes"] == 6003
+        assert preview["text"] == "好" * 2001
         (tmp_path / "a").write_text("external")
         await run("approve")
         assert (tmp_path / "a").read_text() == "external"
@@ -113,5 +113,59 @@ def test_nested_directories_created_only_after_approval(tmp_path):
         await run("approve")
         assert not (tmp_path / "declined").exists()
         assert (tmp_path / "reports/sub/b.txt").read_text() == "B"
+
+    asyncio.run(check())
+
+
+def test_invalid_content_never_pauses(tmp_path):
+    async def check():
+        run, _ = runner(
+            tmp_path,
+            [
+                write("nul", "missing/a", "a\0b"),
+                write("size", "missing/b", "文" * (4 * 1024 * 1024 // 3 + 1)),
+            ],
+        )
+        result = await run()
+        assert not result.get("__interrupt__")
+        assert not list(tmp_path.iterdir())
+        messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+        assert [json.loads(m.content)["error"]["code"] for m in messages] == [
+            "unsupported_binary",
+            "file_too_large",
+        ]
+
+    asyncio.run(check())
+
+
+def test_ordered_calls_and_version_change(tmp_path):
+    async def check():
+        (tmp_path / "source").write_text("source")
+        run, _ = runner(
+            tmp_path,
+            [
+                {"id": "read", "name": "read_file", "args": {"path": "source"}},
+                write("a", "a", "A"),
+                write("b", "source", "B"),
+            ],
+        )
+        first = await run()
+        assert first["usage"]["tool_calls"] == 1
+        assert first["pending_approval"]["tool_call_id"] == "a"
+        assert not (tmp_path / "a").exists()
+        second = await run("approve")
+        assert second["usage"]["tool_calls"] == 2
+        assert second["pending_approval"]["tool_call_id"] == "b"
+        assert (
+            second["pending_approval"]["execution_scope"]
+            == first["pending_tool_calls"][1]["execution_scope"]
+        )
+        assert (tmp_path / "a").read_text() == "A"
+        (tmp_path / "source").write_text("edited")
+        final = await run("approve")
+        messages = [m for m in final["messages"] if isinstance(m, ToolMessage)]
+        assert [m.tool_call_id for m in messages] == ["read", "a", "b"]
+        assert json.loads(messages[-1].content)["error"]["code"] == "approval_stale"
+        assert (tmp_path / "source").read_text() == "edited"
 
     asyncio.run(check())

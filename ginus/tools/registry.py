@@ -1,7 +1,7 @@
 """Register tool implementations and expose their schemas to chat models."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 from pydantic import BaseModel
@@ -11,9 +11,9 @@ from ginus.tools.builtin.fetch_url import fetch_url
 from ginus.tools.builtin.list_files import list_files
 from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.web_search import web_search
-from ginus.tools.builtin.write_file import write_file
+from ginus.tools.builtin.write_file import validated_bytes, write_file
 from ginus.tools.errors import ToolError, ToolResult
-from ginus.tools.files import relative_write_path, write_operation
+from ginus.tools.files import inspect_write_target, relative_write_path
 from ginus.tools.network import validate_url
 from ginus.tools.schemas import (
     FetchUrlArgs,
@@ -84,13 +84,19 @@ def _describe_write_file(args, runtime):
     root = runtime.root("workspace")
     relative = relative_write_path(root, args.path)
     path = relative.as_posix()
-    operation = write_operation(root, relative)
+    size = len(validated_bytes(args.content))
+    expected = inspect_write_target(root, relative)
     return (
         CapabilityUse(
             spec=capability_spec("filesystem.write"),
             target={"root_id": "workspace", "path": path},
             normalized_arguments={**args.model_dump(mode="json"), "path": path},
-            facts={"root_authorized": True, "operation": operation},
+            facts={
+                "root_authorized": True,
+                "operation": expected.operation,
+                "bytes": size,
+                "precondition": asdict(expected),
+            },
         ),
     )
 

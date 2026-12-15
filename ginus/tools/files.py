@@ -1,6 +1,7 @@
 """Read, write and list files relative to an authorized root."""
 
 import errno
+import hashlib
 import heapq
 import os
 import secrets
@@ -11,6 +12,7 @@ from dataclasses import dataclass
 from os import path as os_path
 from os import stat_result
 from pathlib import Path, PureWindowsPath
+from typing import Literal
 
 from ginus.persistence.records import Workspace
 from ginus.tools.errors import ToolError
@@ -132,22 +134,60 @@ def _check_directory(info: stat_result) -> None:
         raise ToolError("not_directory")
 
 
-def write_operation(root: RootHandle, relative: Path) -> str:
-    """Inspect the destination without creating directories during approval."""
+@dataclass(frozen=True)
+class WritePrecondition:
+    operation: Literal["create", "replace"]
+    root_identity: str
+    relative_path: str
+    parent_path: str
+    parent_identity: str
+    target_identity: str | None
+    target_sha256: str | None
+
+
+def inspect_write_target(root: RootHandle, relative: Path) -> WritePrecondition:
+    """Capture the nearest existing parent without creating anything."""
     root.verify()
-    path = root.path
+    parent = root.path
+    identity = root.identity
     try:
         for part in relative.parent.parts:
-            path /= part
-            _check_directory(path.lstat())
-        info = (path / relative.name).lstat()
+            child = parent / part
+            info = child.lstat()
+            _check_directory(info)
+            parent, identity = child, _identity(info)
+        target = parent / relative.name
+        info = target.lstat()
     except FileNotFoundError:
-        return "create"
+        return WritePrecondition(
+            "create",
+            root.identity,
+            relative.as_posix(),
+            parent.relative_to(root.path).as_posix(),
+            identity,
+            None,
+            None,
+        )
     if _is_link(info):
         raise ToolError("symlink_forbidden")
     if not stat.S_ISREG(info.st_mode):
         raise ToolError("not_regular_file")
-    return "replace"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(
+        os.open(target, flags | getattr(os, "O_NONBLOCK", 0)), "rb"
+    ) as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise ToolError("approval_stale")
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return WritePrecondition(
+        "replace",
+        root.identity,
+        relative.as_posix(),
+        relative.parent.as_posix(),
+        identity,
+        _identity(info),
+        digest,
+    )
 
 
 @contextmanager
@@ -203,7 +243,11 @@ def relative_write_path(root: RootHandle, value: str) -> Path:
 
 
 def write_within(
-    root: RootHandle, value: str, raw: bytes, *, before_commit: Callable[[], None] | None = None
+    root: RootHandle,
+    value: str,
+    raw: bytes,
+    *,
+    before_commit: Callable[[], None] | None = None,
 ) -> Path:
     """Replace the directory entry without modifying any hard-linked copies."""
     relative = relative_write_path(root, value)

@@ -86,6 +86,19 @@ class RunRepository:
             ).fetchone()
         return cast(Run, dict(row)) if row is not None else None
 
+    def claim_decision(self, *, session_id: str, run_id: str) -> Run | None:
+        with write_transaction(self.database_path) as connection:
+            row = connection.execute(
+                """UPDATE runs SET status = 'running', updated_at = ?
+                   WHERE run_id = ? AND session_id = ? AND status = 'interrupted'
+                     AND EXISTS (SELECT 1 FROM sessions
+                                 WHERE session_id = runs.session_id
+                                   AND deletion_state = 'active')
+                   RETURNING *""",
+                (_now(), run_id, session_id),
+            ).fetchone()
+            return cast(Run, dict(row)) if row else None
+
     def claim_resume(self, run_id: str) -> Run | None:
         """interrupted/cancelled → running；并发 resume 只有一个能成功。"""
         with write_transaction(self.database_path) as connection:
@@ -136,13 +149,15 @@ class RunRepository:
             ).fetchone()
             return cast(Run, dict(row)) if row is not None else None
 
-    def mark_interrupted(self, run_id: str) -> None:
+    def mark_interrupted(self, run_id: str) -> bool:
         with write_transaction(self.database_path) as connection:
-            connection.execute(
+            cursor = connection.execute(
                 """UPDATE runs SET status = 'interrupted', updated_at = ?
                    WHERE run_id = ? AND status = 'running'""",
                 (_now(), run_id),
             )
+
+            return cursor.rowcount == 1
 
     def recover_row(
         self, *, session_id: str, user_message_id: str, model: str, agent_type: str
