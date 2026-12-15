@@ -4,10 +4,12 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from ginus.errors import ConflictError
 from ginus.persistence.database import read_connection, write_transaction
+from ginus.persistence.records import Provider
 
 # ``name`` is immutable after creation: it identifies the provider in URLs and
 # keys its API key in the credential file.
@@ -19,12 +21,12 @@ class ProviderRepository:
         self.database_path = database_path
 
     @staticmethod
-    def _to_provider(row: sqlite3.Row) -> dict:
+    def _to_provider(row: sqlite3.Row) -> Provider:
         provider = dict(row)
         provider["models"] = json.loads(provider["models"])
-        return provider
+        return cast(Provider, provider)
 
-    def create(self, values: dict) -> dict:
+    def create(self, values: dict) -> Provider:
         now = datetime.now(UTC).isoformat()
         with write_transaction(self.database_path) as connection:
             try:
@@ -47,28 +49,28 @@ class ProviderRepository:
                 raise _translate_integrity_error(error) from error
             return self._to_provider(row)
 
-    def list(self) -> list[dict]:
+    def list(self) -> list[Provider]:
         with read_connection(self.database_path) as connection:
             rows = connection.execute(
                 "SELECT * FROM providers ORDER BY created_at, provider_id"
             ).fetchall()
         return [self._to_provider(row) for row in rows]
 
-    def get(self, provider_id: str) -> dict | None:
+    def get(self, provider_id: str) -> Provider | None:
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM providers WHERE provider_id = ?", (provider_id,)
             ).fetchone()
         return self._to_provider(row) if row is not None else None
 
-    def get_by_name(self, name: str) -> dict | None:
+    def get_by_name(self, name: str) -> Provider | None:
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM providers WHERE name = ?", (name,)
             ).fetchone()
         return self._to_provider(row) if row is not None else None
 
-    def update(self, provider_id: str, changes: dict) -> dict | None:
+    def update(self, provider_id: str, changes: dict) -> Provider | None:
         fields = [field for field in EDITABLE_FIELDS if field in changes]
         if not fields:
             return self.get(provider_id)

@@ -1,5 +1,6 @@
 """LangGraph topology for one model and tool loop."""
 
+from langchain_core.messages import AIMessage
 from langgraph.graph import END, START, StateGraph
 
 from ginus.agent.nodes.finalize import finalize_node
@@ -14,19 +15,22 @@ from ginus.agent.state import RunState
 
 
 def route_after_model(state: RunState) -> str:
-    if state["result"] is not None:
+    if state.result is not None:
         return "finalize"
-    return "prepare_tools" if state["messages"][-1].tool_calls else "finalize"
+    last = state.messages[-1]
+    return (
+        "prepare_tools"
+        if isinstance(last, AIMessage) and last.tool_calls
+        else "finalize"
+    )
 
 
 def route_after_tools(state: RunState) -> str:
-    if state["result"] is not None:
+    if state.result is not None:
         return "finalize"
-    if state.get("pending_approval") is not None and not state.get(
-        "approval_decision"
-    ):
+    if state.pending_approval is not None and not state.approval_decision:
         return "approval_gate"
-    if state.get("pending_tool_calls"):
+    if state.pending_tool_calls:
         return "tools"
     return "model"
 

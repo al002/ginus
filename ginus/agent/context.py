@@ -1,5 +1,7 @@
 """Render persisted conversation records and bound model context size."""
 
+import json
+
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 ELIDED = "[Earlier tool output omitted to stay within the context limit.]"
@@ -37,12 +39,25 @@ def _status_note(record: dict) -> str:
 
 def _length(message) -> int:
     content = message.content
-    return len(content) if isinstance(content, str) else len(str(content))
+    size = len(content) if isinstance(content, str) else len(str(content))
+    if isinstance(message, AIMessage) and message.tool_calls:
+        size += len(json.dumps(message.tool_calls, ensure_ascii=False))
+    return size
 
 
-def govern_context(messages: list, limits) -> list:
+def govern_context(messages: list, limits) -> list | None:
     governed = list(messages)
     total = sum(_length(message) for message in governed)
+    # Discard whole old turns, preserving the system prompt and current tool pairs.
+    turns = [i for i, msg in enumerate(governed) if isinstance(msg, HumanMessage)]
+    start = turns[0] if turns else 0
+    for end in turns[1:]:
+        if total <= limits.max_context_chars:
+            break
+        total -= sum(_length(msg) for msg in governed[start:end])
+        start = end
+    if turns:
+        governed = governed[:turns[0]] + governed[start:]
     for index, message in enumerate(governed):
         if total <= limits.max_context_chars:
             break
@@ -57,4 +72,4 @@ def govern_context(messages: list, limits) -> list:
                 tool_call_id=message.tool_call_id,
                 name=message.name,
             )
-    return governed
+    return governed if total <= limits.max_context_chars else None

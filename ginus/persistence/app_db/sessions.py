@@ -8,10 +8,12 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from ginus.errors import ConflictError
 from ginus.persistence.database import read_connection, write_transaction
+from ginus.persistence.records import Session
 
 EDITABLE_FIELDS = ("title", "extra_roots")
 
@@ -21,12 +23,12 @@ class SessionRepository:
         self.database_path = database_path
 
     @staticmethod
-    def _to_session(row: sqlite3.Row) -> dict:
+    def _to_session(row: sqlite3.Row) -> Session:
         session = dict(row)
         session["extra_roots"] = json.loads(session["extra_roots"])
-        return session
+        return cast(Session, session)
 
-    def create(self, values: dict) -> dict:
+    def create(self, values: dict) -> Session:
         """Create a session for an enabled provider model and existing workspace."""
         now = datetime.now(UTC).isoformat()
         # Check-then-insert must hold the write lock so no concurrent update can
@@ -81,7 +83,7 @@ class SessionRepository:
                 raise
             return self._to_session(row)
 
-    def list(self, *, deletion_state: str | None = None) -> list[dict]:
+    def list(self, *, deletion_state: str | None = None) -> list[Session]:
         query = "SELECT * FROM sessions"
         parameters: tuple = ()
         if deletion_state is not None:
@@ -92,14 +94,14 @@ class SessionRepository:
             rows = connection.execute(query, parameters).fetchall()
         return [self._to_session(row) for row in rows]
 
-    def get(self, session_id: str) -> dict | None:
+    def get(self, session_id: str) -> Session | None:
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM sessions WHERE session_id = ?", (session_id,)
             ).fetchone()
         return self._to_session(row) if row is not None else None
 
-    def update(self, session_id: str, changes: dict) -> dict | None:
+    def update(self, session_id: str, changes: dict) -> Session | None:
         """Update the title or replace the normalized extra roots of a session."""
         with write_transaction(self.database_path) as connection:
             current = connection.execute(
@@ -125,7 +127,7 @@ class SessionRepository:
             ).fetchone()
             return self._to_session(row)
 
-    def touch(self, session_id: str) -> dict | None:
+    def touch(self, session_id: str) -> Session | None:
         """Refresh the activity timestamp without changing session metadata."""
         with write_transaction(self.database_path) as connection:
             row = connection.execute(
@@ -135,7 +137,7 @@ class SessionRepository:
             ).fetchone()
             return self._to_session(row) if row is not None else None
 
-    def prepare_delete(self, session_id: str) -> dict | None:
+    def prepare_delete(self, session_id: str) -> Session | None:
         """Mark deleting before the caller stops tasks and removes message files."""
         with write_transaction(self.database_path) as connection:
             row = connection.execute(

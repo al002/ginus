@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from ginus.credentials import CredentialStore
 from ginus.errors import AppError, ConflictError, NotFoundError
 from ginus.persistence.app_db.providers import ProviderRepository
+from ginus.persistence.records import Provider
 
 logger = logging.getLogger("ginus")
 
@@ -23,16 +24,16 @@ class ProviderService:
         self.repository = repository
         self.credentials = credentials
 
-    def list(self) -> list[dict]:
+    def list(self) -> list[Provider]:
         return self.repository.list()
 
-    def get(self, name: str) -> dict:
+    def get(self, name: str) -> Provider:
         provider = self.repository.get_by_name(name)
         if provider is None:
             raise NotFoundError("provider_not_found")
         return provider
 
-    def create(self, values: dict, api_key: str | None) -> dict:
+    def create(self, values: dict, api_key: str | None) -> Provider:
         if (
             values["enabled"]
             and api_key is None
@@ -52,7 +53,7 @@ class ProviderService:
             raise
         return provider
 
-    def update(self, name: str, changes: dict, api_key: str | None) -> dict:
+    def update(self, name: str, changes: dict, api_key: str | None) -> Provider:
         if "name" in changes:
             raise ConflictError("provider_name_immutable")
         current = self.get(name)

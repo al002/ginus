@@ -15,6 +15,7 @@ from ginus.configuration import ConfigStore
 from ginus.errors import AppError, ConflictError
 from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
+from ginus.persistence.records import Workspace
 
 logger = logging.getLogger("ginus")
 
@@ -120,7 +121,7 @@ class SessionService:
 
     def _ensure_workspace(
         self, path: Path, title: str
-    ) -> tuple[dict, bool]:
+    ) -> tuple[Workspace, bool]:
         """Return the workspace row for ``path``, creating it when needed."""
         info = path.stat()
         identity = f"{info.st_dev}:{info.st_ino}"

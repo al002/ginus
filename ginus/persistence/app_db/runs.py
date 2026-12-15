@@ -1,8 +1,10 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
 from ginus.persistence.database import read_connection, write_transaction
+from ginus.persistence.records import Run
 
 OPEN_STATUSES = ("running", "interrupted")
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
@@ -18,7 +20,7 @@ class RunRepository:
 
     def create(
         self, *, session_id: str, user_message_id: str, model: str, agent_type: str
-    ) -> dict:
+    ) -> Run:
         now = _now()
         with write_transaction(self.database_path) as connection:
             row = connection.execute(
@@ -35,16 +37,16 @@ class RunRepository:
                     now,
                 ),
             ).fetchone()
-            return dict(row)
+            return cast(Run, dict(row))
 
-    def get(self, run_id: str) -> dict | None:
+    def get(self, run_id: str) -> Run | None:
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM runs WHERE run_id = ?", (run_id,)
             ).fetchone()
-        return dict(row) if row is not None else None
+        return cast(Run, dict(row)) if row is not None else None
 
-    def get_open(self, session_id: str) -> dict | None:
+    def get_open(self, session_id: str) -> Run | None:
         """会话当前 running 或 interrupted 的 run；协议里的 run_busy/run_open 判据。"""
         with read_connection(self.database_path) as connection:
             row = connection.execute(
@@ -53,17 +55,17 @@ class RunRepository:
                    ORDER BY created_at DESC LIMIT 1""",
                 (session_id,),
             ).fetchone()
-        return dict(row) if row is not None else None
+        return cast(Run, dict(row)) if row is not None else None
 
-    def get_by_message_id(self, session_id: str, user_message_id: str) -> dict | None:
+    def get_by_message_id(self, session_id: str, user_message_id: str) -> Run | None:
         with read_connection(self.database_path) as connection:
             row = connection.execute(
                 "SELECT * FROM runs WHERE session_id = ? AND user_message_id = ?",
                 (session_id, user_message_id),
             ).fetchone()
-        return dict(row) if row is not None else None
+        return cast(Run, dict(row)) if row is not None else None
 
-    def claim_resume(self, run_id: str) -> dict | None:
+    def claim_resume(self, run_id: str) -> Run | None:
         """interrupted/cancelled → running；并发 resume 只有一个能成功。"""
         with write_transaction(self.database_path) as connection:
             row = connection.execute(
@@ -71,16 +73,16 @@ class RunRepository:
                    WHERE run_id = ? AND status IN ('interrupted', 'cancelled') RETURNING *""",
                 (_now(), run_id),
             ).fetchone()
-            return dict(row) if row is not None else None
+            return cast(Run, dict(row)) if row is not None else None
 
-    def claim_edit(self, run_id: str) -> dict | None:
+    def claim_edit(self, run_id: str) -> Run | None:
         with write_transaction(self.database_path) as connection:
             row = connection.execute(
                 """UPDATE runs SET status = 'running', updated_at = ?
                    WHERE run_id = ? AND status IN ('completed','failed','cancelled')
                    RETURNING *""", (_now(), run_id)
             ).fetchone()
-            return dict(row) if row else None
+            return cast(Run, dict(row)) if row else None
 
     def remove_turns(self, session_id: str, message_ids: list[str]) -> list[str]:
         with write_transaction(self.database_path) as connection:
@@ -96,7 +98,7 @@ class RunRepository:
 
     def finish(
         self, run_id: str, status: str, error_code: str | None = None
-    ) -> dict | None:
+    ) -> Run | None:
         """running/interrupted → 终态。重复调用（发布重试）返回 None，不报错。
 
         interrupted 也可终结，用于 run.dismiss 放弃未决轮次。
@@ -109,7 +111,7 @@ class RunRepository:
                    RETURNING *""",
                 (status, error_code, _now(), run_id),
             ).fetchone()
-            return dict(row) if row is not None else None
+            return cast(Run, dict(row)) if row is not None else None
 
     def mark_interrupted(self, run_id: str) -> None:
         with write_transaction(self.database_path) as connection:
@@ -121,7 +123,7 @@ class RunRepository:
 
     def recover_row(
         self, *, session_id: str, user_message_id: str, model: str, agent_type: str
-    ) -> dict:
+    ) -> Run:
         """为 orphan turn 补中断的 run 数据；重复调用返回已有行。"""
         existing = self.get_by_message_id(session_id, user_message_id)
         if existing is not None:
@@ -142,11 +144,11 @@ class RunRepository:
                     now,
                 ),
             ).fetchone()
-            return dict(row)
+            return cast(Run, dict(row))
 
-    def list_by_status(self, status: str) -> list[dict]:
+    def list_by_status(self, status: str) -> list[Run]:
         with read_connection(self.database_path) as connection:
             rows = connection.execute(
                 "SELECT * FROM runs WHERE status = ? ORDER BY created_at", (status,)
             ).fetchall()
-        return [dict(row) for row in rows]
+        return [cast(Run, dict(row)) for row in rows]

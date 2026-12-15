@@ -4,13 +4,14 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from ginus.agent.budget import Limits
 from ginus.agent.graph import build_graph
 from ginus.agent.nodes.finalize import terminal_result
 from ginus.agent.runtime import RunContext
+from ginus.agent.state import initial_state
 from ginus.persistence.conversations import ConversationStore
 from ginus.services.agent import AgentService
 
@@ -83,7 +84,7 @@ def test_publish_failure_replays_saved_result(tmp_path, monkeypatch):
         with monkeypatch.context() as patch:
             patch.setattr(store, "append_assistant", fail_append)
             await service._execute(session, dict(row))
-        assert row["status"] == "running"
+        assert row["status"] == "interrupted"
         await service.reconcile()
         assert row["status"] == "interrupted"
         await service.resume(session_id=sid, run_id=rid)
@@ -98,15 +99,17 @@ def test_publish_failure_replays_saved_result(tmp_path, monkeypatch):
 
 
 def test_terminal_failure_only_uses_assistant_text_from_current_turn():
-    state = {
-        "messages": [
-            AIMessage(content="Old answer"),
-            HumanMessage(content="New question"),
-        ],
-        "sources": [],
-    }
+    state = initial_state(
+        session_id="s",
+        run_id="r",
+        agent_type="ask",
+        fingerprint="f",
+        system_prompt="",
+        history=[AIMessage(content="Old answer")],
+        text="New question",
+    )
     assert terminal_result(state, "failed", "provider_timeout")["status"] == "failed"
-    state["messages"] += [
+    state.messages += [
         AIMessage(content="Current answer"),
         ToolMessage(content="Tool output", tool_call_id="call"),
     ]

@@ -17,13 +17,13 @@ from ginus.tools.registry import registry_for
 
 
 def write(key, path, content):
-    return dict(id=key, name="write_file", args=dict(path=path, content=content))
+    return {"id": key, "name": "write_file", "args": {"path": path, "content": content}}
 
 
 def runner(tmp_path, *batches):
     graph = build_graph(InMemorySaver())
     roots = {"workspace": RootHandle.open("workspace", str(tmp_path))}
-    limits = Limits(max_tool_calls=10, max_context_chars=100)
+    limits = Limits(max_tool_calls=10)
     cancel = asyncio.Event()
     model = Mock(spec=["ainvoke"])
     model.ainvoke = AsyncMock(side_effect=[
@@ -56,8 +56,8 @@ def test_reject_continues_independent_calls_and_blocks_retry(tmp_path):
         (tmp_path / "b").write_text("original")
         run, model = runner(tmp_path, [
             write("a", "a", "A"), write("b", "b", "B"),
-            dict(id="read", name="read_file", args={"path": "./b"}),
-            write("c", "c", "C"), dict(id="list", name="list_files", args={}),
+            {"id": "read", "name": "read_file", "args": {"path": "./b"}},
+            write("c", "c", "C"), {"id": "list", "name": "list_files", "args": {}},
         ], [write("retry", "./b", "B")])
         first = await run()
         assert first["__interrupt__"][0].value["preview"]["operation"] == "create"

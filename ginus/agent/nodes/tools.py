@@ -5,69 +5,86 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
 from ginus.agent.budget import Budget
 from ginus.agent.nodes.finalize import terminal_result
 from ginus.agent.runtime import RunContext
+from ginus.agent.state import RunState
 from ginus.policy import ApprovalGrant
 from ginus.tools.dispatcher import PolicyApprovalRequired
-from ginus.tools.errors import tool_error
+from ginus.tools.errors import ToolResult, tool_error
 
 
-async def prepare_tools_node(state):
-    if state.get("pending_tool_calls"):
+async def prepare_tools_node(state: RunState):
+    if state.pending_tool_calls:
         return {}
+    last = state.messages[-1]
+    if not isinstance(last, AIMessage):
+        raise TypeError("Expected an assistant tool request")
     return {
         "skipped_write_paths": [],
         "pending_tool_calls": [
-            dict(call) for call in state["messages"][-1].tool_calls
-        ]
+            {**call, "execution_scope": uuid4().hex} for call in last.tool_calls
+        ],
     }
 
 
-async def approval_gate_node(state):
-    answer = interrupt(state["pending_approval"])
+async def approval_gate_node(state: RunState):
+    answer = interrupt(state.pending_approval)
     if answer not in {"approve", "reject"}:
         return {"approval_decision": "invalid"}
     return {"approval_decision": answer}
 
 
-async def tools_node(state, runtime):
+async def tools_node(state: RunState, runtime: Runtime[RunContext]):
     context: RunContext = runtime.context
-    budget = Budget(state["usage"], context.limits, context.deadline)
-    sources = list(state["sources"])
+    budget = Budget(state.usage, context.limits, context.deadline)
+    sources = list(state.sources)
     started = time.monotonic()
-    calls = state.get("pending_tool_calls") or []
+    calls = state.pending_tool_calls or []
     if not calls:
         return {"pending_tool_calls": [], "usage": budget.usage}
 
     context.check_cancelled()
-    if budget.remaining() <= 0 or not budget.can_call_tool():
+    if not budget.can_call_tool():
+        return {
+            "messages": [
+                _tool_message(
+                    call,
+                    call["name"],
+                    tool_error("tool_budget_exhausted"),
+                    context.limits,
+                )
+                for call in calls
+            ],
+            "pending_tool_calls": [],
+        }
+    if budget.remaining() <= 0:
         return {
             "pending_tool_calls": [],
             "usage": budget.usage,
-            "result": terminal_result(
-                {**state, "sources": sources}, "failed", "tool_budget_exhausted"
-            ),
+            "result": terminal_result(state, "failed", "active_time_exhausted"),
         }
 
     call = calls[0]
     remaining = calls[1:]
     name = call["name"]
     arguments = call.get("args") or {}
-    approval = state.get("pending_approval")
-    decision = state.get("approval_decision")
-    rejected = list(state.get("rejected_actions", []))
-    skipped = list(state.get("skipped_write_paths", []))
+    approval = state.pending_approval
+    decision = state.approval_decision
+    rejected = list(state.rejected_actions)
+    skipped = list(state.skipped_write_paths)
     grant = None
     if approval is not None and decision == "approve":
         grant = ApprovalGrant(
             approval_id=approval["request_digest"],
-            session_id=state["session_id"],
-            run_id=state["run_id"],
+            session_id=state.session_id,
+            run_id=state.run_id,
             tool_call_id=call["id"],
             request_digest=approval["request_digest"],
             expires_at=datetime.fromisoformat(approval["expires_at"]),
@@ -94,11 +111,12 @@ async def tools_node(state, runtime):
                 result = await context.dispatcher.execute(
                     name=name,
                     arguments=arguments,
-                    session_id=state["session_id"],
-                    run_id=state["run_id"],
+                    session_id=state.session_id,
+                    run_id=state.run_id,
                     tool_call_id=call["id"],
-                    agent_type=state["agent_type"],
+                    agent_type=state.agent_type,
                     approval=grant,
+                    execution_scope=call.get("execution_scope", ""),
                 )
         except PolicyApprovalRequired as pending:
             proposal = _proposal(pending)
@@ -112,21 +130,19 @@ async def tools_node(state, runtime):
         except TimeoutError:
             return {
                 "usage": budget.usage,
-                "result": terminal_result(
-                    {**state, "sources": sources}, "failed", "active_time_exhausted"
-                ),
+                "result": terminal_result(state, "failed", "active_time_exhausted"),
             }
 
-    if grant and name == "write_file" and result["ok"]:
+    if approval is not None and grant and name == "write_file" and result["ok"]:
         path = approval["target"]["path"]
         if path in skipped:
             skipped.remove(path)
     budget.charge_tool()
     context.emitter.status("tool", tool_name=name, usage=budget.usage)
-    result_sources = result.get("sources") or []
-    if result.get("source") and not result_sources:
-        result_sources = [*result_sources, result["source"]]
-    sources.extend(result_sources)
+    if result_sources := result.get("sources"):
+        sources.extend(result_sources)
+    elif source := result["source"]:
+        sources.append(source)
     replies = [_tool_message(call, name, result, context.limits)]
 
     budget.add_active(started)
@@ -150,6 +166,7 @@ def _proposal(pending: PolicyApprovalRequired) -> dict:
         for use in request.capabilities
     ]
     encoded = json.dumps(actions, sort_keys=True, ensure_ascii=False).encode()
+    assert decision.approval is not None
     proposal = {
         "type": "tool_approval",
         "tool_name": request.tool_name,
@@ -172,7 +189,7 @@ def _proposal(pending: PolicyApprovalRequired) -> dict:
     return proposal
 
 
-def _rejection(proposal: dict, skipped: list[str]) -> dict:
+def _rejection(proposal: dict, skipped: list[str]) -> ToolResult:
     if proposal["tool_name"] == "write_file":
         skipped.append(proposal["target"]["path"])
     return tool_error(
@@ -181,7 +198,7 @@ def _rejection(proposal: dict, skipped: list[str]) -> dict:
     )
 
 
-def _tool_message(call: dict, name: str, result: dict, limits) -> ToolMessage:
+def _tool_message(call: dict, name: str, result: ToolResult, limits) -> ToolMessage:
     content = json.dumps(result, ensure_ascii=False)
     if len(content) > limits.max_tool_result_chars:
         content = json.dumps(
@@ -196,7 +213,7 @@ def _tool_message(call: dict, name: str, result: dict, limits) -> ToolMessage:
     )
 
 
-def truncate_result(result: dict, limit: int) -> dict:
+def truncate_result(result: ToolResult, limit: int) -> dict:
     data = dict(result.get("data") or {})
     for key, value in data.items():
         if isinstance(value, str) and len(value) > limit:

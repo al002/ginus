@@ -15,7 +15,9 @@ def write_file(args: WriteFileArgs, runtime) -> ToolResult:
     if b"\x00" in raw:
         raise ToolError("unsupported_binary")
 
-    path = write_within(root, args.path, raw)
+    path = write_within(
+        root, args.path, raw, before_commit=getattr(runtime, "before_commit", None)
+    )
     digest = hashlib.sha256(raw).hexdigest()
     return ok_result(
         data={"bytes_written": len(raw), "sha256": digest},

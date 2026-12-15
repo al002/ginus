@@ -1,10 +1,11 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from fastapi import WebSocket
 from pydantic import BaseModel
 
-CommandHandler = Callable[[WebSocket, Any], Awaitable[None]]
+from ginus.api.websocket.connection import ClientConnection
+
+CommandHandler = Callable[[ClientConnection, Any], Awaitable[None]]
 
 
 class UnknownCommand(Exception):
@@ -25,7 +26,7 @@ class CommandDispatcher:
             raise ValueError(f"Duplicate WebSocket command: {command_type}")
         self._handlers[command_type] = (schema, handler)
 
-    async def dispatch(self, websocket: WebSocket, raw: Any) -> None:
+    async def dispatch(self, websocket: ClientConnection, raw: Any) -> None:
         try:
             schema, handler = self._handlers[raw["type"]]
         except (KeyError, TypeError) as error:

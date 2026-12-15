@@ -1,18 +1,16 @@
 import asyncio
 import logging
 
-from fastapi import WebSocket
-
-from ginus.api.websocket.dispatcher import CommandDispatcher
 from ginus.api.websocket.connection import ClientConnection, SubscriptionHub
+from ginus.api.websocket.dispatcher import CommandDispatcher
 from ginus.api.websocket.schemas import (
     DebugCommand,
     MessageEditCommand,
     MessageSendCommand,
     PingCommand,
     RunCancelCommand,
-    RunDismissCommand,
     RunDecisionCommand,
+    RunDismissCommand,
     RunResumeCommand,
     SessionCreateCommand,
     SessionSubscribeCommand,
@@ -41,11 +39,11 @@ async def _send_ack(target, command: str, request_id, payload) -> None:
     )
 
 
-async def handle_ping(websocket: WebSocket, command: PingCommand) -> None:
+async def handle_ping(websocket: ClientConnection, command: PingCommand) -> None:
     await _send_ack(websocket, command.type, command.request_id, {"pong": True})
 
 
-async def handle_debug_message(websocket: WebSocket, command: DebugCommand) -> None:
+async def handle_debug_message(websocket: ClientConnection, command: DebugCommand) -> None:
     message = command.payload
     logger.info("[message] id=%s", message.message_id)
     await _send_ack(
@@ -130,7 +128,7 @@ def create_command_dispatcher(
     dispatcher.register("debug.send", DebugCommand, handle_debug_message)
 
     async def handle_session_create(
-        websocket: WebSocket, command: SessionCreateCommand
+        websocket: ClientConnection, command: SessionCreateCommand
     ) -> None:
         # SQLite statements and directory creation block; keep them out of the
         # event loop so ping and other commands stay responsive.

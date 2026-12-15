@@ -1,27 +1,13 @@
 """Provider CRUD over the local HTTP API."""
 
-from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Request, Response
 
+from ginus.api.dependencies import ProviderServiceDep
 from ginus.api.schemas import ProviderCreate, ProviderResponse, ProviderUpdate
-from ginus.credentials import CredentialStore
-from ginus.persistence.app_db.providers import ProviderRepository
-from ginus.services.providers import ProviderService
 
 router = APIRouter(prefix="/v1/providers", tags=["providers"])
-
-
-def get_service(request: Request) -> ProviderService:
-    state = request.app.state
-    return ProviderService(
-        ProviderRepository(state.app_db_path),
-        CredentialStore(state.credentials_path),
-    )
-
-
-Service = Annotated[ProviderService, Depends(get_service)]
 
 
 @router.post("", response_model=ProviderResponse, status_code=201)
@@ -29,7 +15,7 @@ def create_provider(
     payload: ProviderCreate,
     request: Request,
     response: Response,
-    service: Service,
+    service: ProviderServiceDep,
 ):
     provider = service.create(
         payload.model_dump(mode="json", exclude={"api_key"}),
@@ -40,12 +26,12 @@ def create_provider(
 
 
 @router.get("", response_model=list[ProviderResponse])
-def list_providers(service: Service):
+def list_providers(service: ProviderServiceDep):
     return service.list()
 
 
 @router.get("/{provider_name:path}", response_model=ProviderResponse)
-def get_provider(provider_name: str, service: Service):
+def get_provider(provider_name: str, service: ProviderServiceDep):
     return service.get(provider_name)
 
 
@@ -53,7 +39,7 @@ def get_provider(provider_name: str, service: Service):
 def update_provider(
     provider_name: str,
     payload: ProviderUpdate,
-    service: Service,
+    service: ProviderServiceDep,
 ):
     changes = payload.model_dump(mode="json", exclude_unset=True, exclude={"api_key"})
     if payload.models is not None:
@@ -64,7 +50,7 @@ def update_provider(
 
 
 @router.delete("/{provider_name:path}", status_code=204, response_class=Response)
-def delete_provider(provider_name: str, service: Service):
+def delete_provider(provider_name: str, service: ProviderServiceDep):
     service.delete(provider_name)
     return Response(status_code=204)
 

@@ -3,13 +3,23 @@
 from typing import NotRequired, TypedDict
 
 
+class Source(TypedDict):
+    kind: str
+    root_id: NotRequired[str]
+    path: NotRequired[str]
+    sha256: NotRequired[str]
+    url: NotRequired[str]
+    title: NotRequired[str | None]
+    fetched_at: NotRequired[str]
+
+
 class ToolResult(TypedDict):
     ok: bool
     data: dict | None
-    source: dict | None
+    source: Source | None
     truncated: bool
     error: dict | None
-    sources: NotRequired[list[dict]]
+    sources: NotRequired[list[Source]]
 
 
 class ToolError(Exception):
@@ -32,7 +42,7 @@ def tool_error(
     }
 
 
-def ok_result(*, data: dict, source: dict | None, truncated: bool = False) -> ToolResult:
+def ok_result(*, data: dict, source: Source | None, truncated: bool = False) -> ToolResult:
     return {
         "ok": True,
         "data": data,

@@ -39,14 +39,39 @@ def validate_url(raw: str) -> tuple[str, str, int]:
     return url.scheme, url.raw_host.decode("ascii"), port
 
 
-async def ensure_public(host: str, port: int) -> None:
+class PublicTransport(httpx.AsyncHTTPTransport):
+    """Connect to a validated IP while retaining the original Host and TLS identity."""
+
+    def __init__(self):
+        # Different origins can share an IP. Never reuse a TLS connection across them.
+        super().__init__(trust_env=False, limits=httpx.Limits(max_keepalive_connections=0))
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        addresses = request.extensions["public_addresses"]
+        for address in addresses:
+            pinned = httpx.Request(
+                request.method,
+                request.url.copy_with(host=address),
+                headers=request.headers,
+                stream=request.stream,
+                extensions={**request.extensions, "sni_hostname": request.url.raw_host.decode("ascii")},
+            )
+            try:
+                return await super().handle_async_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if address == addresses[-1]:
+                    raise
+        raise ToolError("dns_failed")
+
+
+async def ensure_public(host: str, port: int) -> list[str]:
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
     if literal is not None:
         _require_public(literal)
-        return
+        return [str(literal)]
 
     try:
         addresses = await asyncio.get_running_loop().getaddrinfo(
@@ -58,6 +83,7 @@ async def ensure_public(host: str, port: int) -> None:
         raise ToolError("dns_failed", retryable=True)
     for _, _, _, _, sockaddr in addresses:
         _require_public(ipaddress.ip_address(sockaddr[0]))
+    return list(dict.fromkeys(str(sockaddr[0]) for *_, sockaddr in addresses))
 
 
 def _require_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> None:
@@ -75,10 +101,10 @@ def _require_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> N
 async def fetch_public_text(url: str, runtime) -> ToolResult:
     for hop in range(runtime.limits.fetch_redirects + 1):
         _, host, port = validate_url(url)
-        await ensure_public(host, port)
-        # HTTPX can resolve the hostname again when it connects, leaving a DNS
-        # rebinding window between this validation and the connection.
-        async with runtime.http.stream("GET", url, follow_redirects=False) as response:
+        addresses = await ensure_public(host, port)
+        async with runtime.http.stream(
+            "GET", url, follow_redirects=False, extensions={"public_addresses": addresses}
+        ) as response:
             if response.status_code in _REDIRECTS:
                 location = response.headers.get("location")
                 if not location or _INVALID_URL_CHARS.search(location):
@@ -123,8 +149,8 @@ async def _read_response(response: httpx.Response, limits) -> ToolResult:
         source={
             "kind": "web",
             "url": final_url,
-            "title": data["title"],
+            "title": data["title"] if isinstance(data["title"], str) else None,
             "fetched_at": datetime.now(UTC).isoformat(),
         },
-        truncated=data["truncated"],
+        truncated=bool(data["truncated"]),
     )

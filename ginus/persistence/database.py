@@ -8,7 +8,7 @@ synchronous mode and foreign keys cannot drift between modules.
 """
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -16,7 +16,7 @@ BUSY_TIMEOUT_MILLISECONDS = 5000
 
 
 @contextmanager
-def read_connection(database_path: Path) -> Iterator[sqlite3.Connection]:
+def read_connection(database_path: Path) -> Generator[sqlite3.Connection]:
     """Yield an autocommit connection for a single read statement."""
     connection = _connect(database_path)
     try:
@@ -28,7 +28,7 @@ def read_connection(database_path: Path) -> Iterator[sqlite3.Connection]:
 @contextmanager
 def write_transaction(
     database_path: Path, *, create: bool = False
-) -> Iterator[sqlite3.Connection]:
+) -> Generator[sqlite3.Connection]:
     """Yield a connection inside an immediate write transaction."""
     connection = _connect(database_path, create=create)
     try:

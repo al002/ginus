@@ -5,14 +5,15 @@ import heapq
 import os
 import secrets
 import stat
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from os import path as os_path
 from os import stat_result
 from pathlib import Path, PureWindowsPath
 
+from ginus.persistence.records import Workspace
 from ginus.tools.errors import ToolError
-
 
 MAX_FILE_BYTES = 4 * 1024 * 1024
 
@@ -32,7 +33,7 @@ class RootHandle:
         return cls(root_id, resolved, _identity(info))
 
     @classmethod
-    def from_workspace(cls, workspace: dict) -> "RootHandle":
+    def from_workspace(cls, workspace: Workspace) -> "RootHandle":
         return cls(
             "workspace", Path(workspace["root_path"]), workspace["root_identity"]
         )
@@ -201,7 +202,9 @@ def relative_write_path(root: RootHandle, value: str) -> Path:
     return relative
 
 
-def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
+def write_within(
+    root: RootHandle, value: str, raw: bytes, *, before_commit: Callable[[], None] | None = None
+) -> Path:
     """Replace the directory entry without modifying any hard-linked copies."""
     relative = relative_write_path(root, value)
     with _write_directory(root, relative.parent) as (directory, fd):
@@ -227,6 +230,8 @@ def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
             parent = resolve_within(root, str(relative.parent))
             if fd is not None and not os.path.samestat(parent.lstat(), os.fstat(fd)):
                 raise ToolError("root_identity_changed")
+            if before_commit is not None:
+                before_commit()
             os.replace(temporary, target, src_dir_fd=fd, dst_dir_fd=fd)
         except BaseException:
             with suppress(FileNotFoundError):

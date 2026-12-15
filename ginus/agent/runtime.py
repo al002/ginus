@@ -9,8 +9,12 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
+    from langchain_core.runnables import Runnable
 
     from ginus.agent.budget import Limits
+    from ginus.agent.events import RunEmitter
+    from ginus.tools.dispatcher import ToolDispatcher
+    from ginus.tools.files import RootHandle
 
 
 class ModelFailure(Exception):
@@ -47,15 +51,16 @@ def classify_model_error(error: BaseException) -> ModelFailure:
 
 @dataclass(frozen=True)
 class RunContext:
-    model: object
-    dispatcher: object
-    emitter: object
+    model: Runnable
+    dispatcher: ToolDispatcher
+    emitter: RunEmitter
     cancel: asyncio.Event
     deadline: float
     limits: Limits
     fingerprint: str
-    roots: dict[str, object]
+    roots: dict[str, RootHandle]
     system_prompt: str = ""
+    summary_model: Runnable | None = None
 
     def check_cancelled(self) -> None:
         if self.cancel.is_set():

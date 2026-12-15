@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 import uvicorn
+from fastapi import FastAPI
 
 from ginus.api.app import PROTOCOL_VERSION, create_app
 from ginus.api.websocket.schemas import MAX_MESSAGE_CHARS
@@ -23,7 +24,8 @@ from ginus.api.websocket.schemas import MAX_MESSAGE_CHARS
 
 class SidecarServer(uvicorn.Server):
     async def shutdown(self, sockets=None) -> None:
-        self.config.app.state.ready = False
+        if isinstance(self.config.app, FastAPI):
+            self.config.app.state.ready = False
         await super().shutdown(sockets=sockets)
 
 

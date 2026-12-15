@@ -31,6 +31,19 @@ CAPABILITY_DEFINITIONS: Mapping[str, tuple[Resource, SideEffect]] = {
     "shell.execute": ("shell", "external"),
 }
 
+_NETWORK = frozenset({"network.fetch", "network.search"})
+_READ_ONLY = _NETWORK | {"filesystem.read", "filesystem.list_files"}
+MODE_CAPABILITIES = {
+    "ask": _NETWORK,
+    "plan": _READ_ONLY,
+    "agent": frozenset(CAPABILITY_DEFINITIONS),
+}
+
+
+def mode_allows(mode: str, capability: str) -> bool:
+    return capability in MODE_CAPABILITIES.get(mode, ())
+
+
 _DECISION_PRIORITY: dict[DecisionEffect, int] = {
     "allow": 0,
     "ask": 1,
@@ -176,6 +189,13 @@ class PolicyEngine:
         shell_authorized = _fact_is_true("shell_allowed")
         rules = (
             PolicyRule(
+                id="mode-required",
+                decision="deny",
+                reason_code="mode_not_allowed",
+                predicate=lambda request, use: not mode_allows(request.agent_type, use.spec.id),
+                specificity=110,
+            ),
+            PolicyRule(
                 id="filesystem-root-required",
                 decision="deny",
                 reason_code="root_not_allowed",
@@ -267,7 +287,7 @@ class PolicyEngine:
                 request_digest=request_digest,
             )
 
-        matches: list[tuple[CapabilityUse, PolicyRule | None]] = []
+        matches: list[tuple[CapabilityUse, PolicyRule]] = []
         for use in request.capabilities:
             try:
                 candidates = [

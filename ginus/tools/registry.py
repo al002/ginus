@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from ginus.policy import CapabilitySpec, CapabilityUse, capability_spec
+from ginus.policy import CapabilitySpec, CapabilityUse, capability_spec, mode_allows
 from ginus.tools.builtin.fetch_url import fetch_url
 from ginus.tools.builtin.list_files import list_files
 from ginus.tools.builtin.read_file import read_file
@@ -192,7 +192,7 @@ def registry_for(agent_type: str) -> dict[str, ToolEntry]:
     return {
         name: entry
         for name, entry in REGISTRY.items()
-        if name != "write_file" or agent_type == "agent"
+        if all(mode_allows(agent_type, spec.id) for spec in entry.capabilities)
     }
 
 

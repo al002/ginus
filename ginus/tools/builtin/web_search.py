@@ -6,14 +6,14 @@ import logging
 from langchain_tavily import TavilySearch
 from langchain_tavily._utilities import TavilySearchAPIWrapper
 
-from ginus.tools.errors import ToolError, ToolResult, ok_result, tool_error
+from ginus.tools.errors import Source, ToolError, ToolResult, ok_result, tool_error
 from ginus.tools.schemas import WebSearchArgs
 
 logger = logging.getLogger("ginus.tools.web_search")
 
 
 async def web_search(args: WebSearchArgs, runtime) -> ToolResult:
-    api_key = runtime.credential("web_search", "tavily")
+    api_key = await asyncio.to_thread(runtime.credential, "web_search", "tavily")
     if not api_key:
         return tool_error(
             "credential_missing", detail="Tavily API key is not configured."
@@ -63,7 +63,7 @@ async def web_search(args: WebSearchArgs, runtime) -> ToolResult:
                 "score": item.get("score"),
             }
         )
-    source = None
+    source: Source | None = None
     if results:
         source = {
             "kind": "web",

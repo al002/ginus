@@ -2,15 +2,17 @@
 
 import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from ginus.agent.state import Usage
 
 
 @dataclass(frozen=True)
 class Limits:
     max_model_calls: int = 10
-    max_tool_calls: int = 4
+    max_tool_calls: int = 12
     max_active_ms: int = 120_000
-    recursion_limit: int = 32
+    recursion_limit: int = 64
     max_tool_result_chars: int = 12_000
     max_context_chars: int = 100_000
     model_timeout_s: float = 60.0
@@ -19,10 +21,14 @@ class Limits:
     fetch_bytes: int = 2 * 1024 * 1024
     fetch_redirects: int = 5
 
+    def for_mode(self, mode: str) -> "Limits":
+        cap = {"ask": 4, "plan": 8}.get(mode, self.max_tool_calls)
+        return replace(self, max_tool_calls=min(cap, self.max_tool_calls))
+
 
 class Budget:
-    def __init__(self, usage: dict, limits: Limits, deadline: float):
-        self.usage = dict(usage)
+    def __init__(self, usage: Usage, limits: Limits, deadline: float):
+        self.usage = usage.copy()
         self.usage.setdefault("model_calls", 0)
         self.usage.setdefault("tool_calls", 0)
         self.usage.setdefault("active_ms", 0)

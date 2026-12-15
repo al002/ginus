@@ -1,10 +1,20 @@
+from typing import Protocol
+
+from ginus.agent.state import Usage
+
+
+class EventHub(Protocol):
+    def emit(self, session_id: str, event: dict) -> None: ...
+    def remove_session(self, session_id: str) -> None: ...
+
+
 def run_status_event(
     session_id: str,
     run_id: str,
     phase: str,
     *,
     tool_name: str | None = None,
-    usage: dict | None = None,
+    usage: Usage | None = None,
     interrupt: dict | None = None,
     approval: dict | None = None,
 ) -> dict:
@@ -38,14 +48,14 @@ def message_delta_event(session_id: str, run_id: str, delta: str, index: int) ->
 class RunEmitter:
     """The only event outlet used by graph nodes and the service."""
 
-    def __init__(self, hub, session_id: str, run_id: str):
+    def __init__(self, hub: EventHub, session_id: str, run_id: str):
         self._hub = hub
         self._session_id = session_id
         self._run_id = run_id
         self._fragments: list[str] = []
 
     def status(
-        self, phase: str, *, tool_name: str | None = None, usage: dict | None = None
+        self, phase: str, *, tool_name: str | None = None, usage: Usage | None = None
     ) -> None:
         self._hub.emit(
             self._session_id,
