@@ -12,6 +12,7 @@ from typing import cast
 from uuid import uuid4
 
 from ginus.errors import ConflictError
+from ginus.persistence.app_db.providers import require_enabled_model
 from ginus.persistence.database import read_connection, write_transaction
 from ginus.persistence.records import Session
 
@@ -34,23 +35,7 @@ class SessionRepository:
         # Check-then-insert must hold the write lock so no concurrent update can
         # disable the provider between validation and insertion.
         with write_transaction(self.database_path) as connection:
-            provider = connection.execute(
-                "SELECT enabled, models FROM providers WHERE provider_id = ?",
-                (values["provider_id"],),
-            ).fetchone()
-            if provider is None:
-                raise ConflictError("provider_not_found")
-            if not provider["enabled"]:
-                raise ConflictError("provider_disabled")
-            models = json.loads(provider["models"])
-            selected = next(
-                (model for model in models if model["name"] == values["model"]),
-                None,
-            )
-            if selected is None:
-                raise ConflictError("model_not_found")
-            if not selected.get("enabled", True):
-                raise ConflictError("model_disabled")
+            require_enabled_model(connection, values["provider_id"], values["model"])
             if (
                 connection.execute(
                     "SELECT 1 FROM workspaces WHERE workspace_id = ?",

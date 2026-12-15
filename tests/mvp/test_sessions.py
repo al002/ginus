@@ -6,10 +6,10 @@ from uuid import UUID, uuid4
 import pytest
 
 from ginus.errors import ConflictError
-from ginus.storage import bootstrap_database
 from ginus.persistence.app_db.providers import ProviderRepository
 from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.persistence.app_db.workspaces import WorkspaceRepository
+from ginus.storage import bootstrap_database
 
 
 @pytest.fixture
@@ -50,6 +50,7 @@ def test_create_and_restart(repository, values):
     session = repository.create(values)
     assert session == {
         **values,
+        "task_id": None,
         "extra_roots": [],
         "deletion_state": "active",
         "created_at": session["created_at"],
@@ -97,12 +98,16 @@ def test_extra_roots_and_title_updates(repository, values, tmp_path):
     assert json.loads(stored) == roots
 
     roots[0]["state"] = "unavailable"
-    assert repository.update(session["session_id"], {"extra_roots": roots})[
-        "extra_roots"
-    ] == roots
-    assert SessionRepository(repository.database_path).get(session["session_id"])[
-        "extra_roots"
-    ] == roots
+    assert (
+        repository.update(session["session_id"], {"extra_roots": roots})["extra_roots"]
+        == roots
+    )
+    assert (
+        SessionRepository(repository.database_path).get(session["session_id"])[
+            "extra_roots"
+        ]
+        == roots
+    )
     cleared = repository.update(session["session_id"], {"extra_roots": []})
     assert cleared["extra_roots"] == []
     assert cleared["model"] == "chosen"
@@ -151,9 +156,10 @@ def test_model_snapshot_survives_provider_changes(repository, values):
         values["provider_id"], {"models": [], "enabled": False}
     )
     assert repository.get(session["session_id"]) == session
-    assert repository.update(session["session_id"], {"title": "Still here"})[
-        "model"
-    ] == "chosen"
+    assert (
+        repository.update(session["session_id"], {"title": "Still here"})["model"]
+        == "chosen"
+    )
 
 
 def test_duplicate_session_id_rolls_back(repository, values):

@@ -3,6 +3,7 @@
 from typing import Literal, NotRequired, TypedDict
 
 AgentMode = Literal["agent", "ask", "plan"]
+Frequency = Literal["daily", "weekdays", "weekly"]
 
 
 class ProviderModel(TypedDict):
@@ -46,6 +47,25 @@ class Session(TypedDict):
     title: str
     extra_roots: list[SessionRoot]
     deletion_state: Literal["active", "deleting"]
+    task_id: str | None
+    created_at: str
+    updated_at: str
+
+
+class Task(TypedDict):
+    task_id: str
+    name: str
+    prompt: str
+    provider_id: str
+    model: str
+    agent_type: AgentMode
+    frequency: Frequency
+    weekday: int | None
+    local_time: str
+    timezone: str
+    enabled: int
+    next_run_at: str | None
+    last_launch_error: str | None
     created_at: str
     updated_at: str
 

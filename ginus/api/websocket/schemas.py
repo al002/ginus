@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-MAX_MESSAGE_CHARS = 100_000
+from ginus.limits import MAX_MESSAGE_CHARS
 
 
 class DebugMessage(BaseModel):

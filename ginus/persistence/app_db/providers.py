@@ -16,6 +16,33 @@ from ginus.persistence.records import Provider
 EDITABLE_FIELDS = ("base_url", "models", "enabled")
 
 
+def require_enabled_model(
+    connection: sqlite3.Connection, provider_id: str, model: str
+) -> None:
+    """Validate a provider/model pair while the caller holds its write lock."""
+    row = connection.execute(
+        "SELECT enabled, models FROM providers WHERE provider_id = ?",
+        (provider_id,),
+    ).fetchone()
+    if row is None:
+        raise ConflictError("provider_not_found")
+    if not row["enabled"]:
+        raise ConflictError("provider_disabled")
+    models = json.loads(row["models"])
+    selected = next(
+        (
+            item
+            for item in models
+            if isinstance(item, dict) and item.get("name") == model
+        ),
+        None,
+    )
+    if selected is None:
+        raise ConflictError("model_not_found")
+    if not selected.get("enabled", True):
+        raise ConflictError("model_disabled")
+
+
 class ProviderRepository:
     def __init__(self, database_path: Path):
         self.database_path = database_path

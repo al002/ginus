@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from ginus.services.task_schedule import TaskConfig
+
 NonEmptyString = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
@@ -178,7 +180,27 @@ class SessionUpdate(BaseModel):
         return self
 
 
+class TaskInput(TaskConfig):
+    """Complete editable configuration for task creation and replacement."""
+
+
+class TaskResponse(TaskConfig):
+    task_id: UUID
+    next_run_at: datetime | None
+    last_launch_error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("enabled", mode="before")
+    @classmethod
+    def decode_enabled(cls, value: object) -> object:
+        if type(value) is int and value in (0, 1):
+            return bool(value)
+        return value
+
+
 class SessionResponse(BaseModel):
+    task_id: UUID | None
     session_id: UUID
     workspace_id: UUID
     agent_type: Literal["agent", "ask", "plan"]
