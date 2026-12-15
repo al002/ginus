@@ -77,7 +77,7 @@ def test_debug_message(client, caplog):
             },
         }
     assert message_id in caplog.text
-    assert "你好 Ginus" in caplog.text
+    assert "你好 Ginus" not in caplog.text
 
 
 def test_ws_origin_rejected(client):
@@ -245,7 +245,9 @@ def test_session_create_creates_workspace_and_session(session_app, tmp_path):
         detail = restarted.get(f"/v1/sessions/{payload['session_id']}").json()
         assert detail["agent_type"] == "plan"
         assert detail["workspace_id"] == workspace["workspace_id"]
-        assert restarted.get("/v1/sessions?deletion_state=active").json() == [detail]
+        assert restarted.get("/v1/sessions?deletion_state=active").json() == [
+            detail | {"display_status": "idle"}
+        ]
 
 
 def test_session_create_is_idempotent_and_checks_conflicts(session_app):

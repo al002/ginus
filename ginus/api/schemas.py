@@ -10,6 +10,7 @@ from pydantic import (
     Field,
     HttpUrl,
     SecretStr,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -185,6 +186,19 @@ class TaskInput(TaskConfig):
     """Complete editable configuration for task creation and replacement."""
 
 
+class TaskEnabled(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+
+
+class LaunchAccepted(BaseModel):
+    session_id: UUID
+    run_id: UUID
+    user_message_id: UUID
+    status: Literal["running"]
+
+
 class TaskResponse(TaskConfig):
     task_id: UUID
     next_run_at: datetime | None
@@ -200,8 +214,7 @@ class TaskResponse(TaskConfig):
         return value
 
 
-class SessionResponse(BaseModel):
-    display_status: DisplayStatus | None = None
+class _SessionFields(BaseModel):
     task_id: UUID | None
     session_id: UUID
     workspace_id: UUID
@@ -215,7 +228,11 @@ class SessionResponse(BaseModel):
     updated_at: datetime
 
 
-class TaskSessionSummary(SessionResponse):
+class SessionResponse(_SessionFields):
+    display_status: DisplayStatus | None = None
+
+
+class TaskSessionSummary(_SessionFields):
     display_status: DisplayStatus
 
 

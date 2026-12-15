@@ -10,10 +10,15 @@ from ginus.persistence.app_db.providers import ProviderRepository
 from ginus.persistence.app_db.sessions import SessionRepository
 from ginus.services.agent import AgentService
 from ginus.services.providers import ProviderService
+from ginus.services.tasks import TaskService
 
 
 def get_agent_service(request: Request) -> AgentService:
     return request.app.state.agent_service
+
+
+def get_task_service(request: Request) -> TaskService:
+    return request.app.state.task_service
 
 
 def get_sessions(request: Request) -> SessionRepository:
@@ -41,5 +46,6 @@ def get_provider_service(
 
 ProviderServiceDep = Annotated[ProviderService, Depends(get_provider_service)]
 AgentServiceDep = Annotated[AgentService, Depends(get_agent_service)]
+TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]
 SessionsDep = Annotated[SessionRepository, Depends(get_sessions)]
 ConfigDep = Annotated[ConfigStore, Depends(get_config_store)]
