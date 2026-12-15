@@ -130,6 +130,10 @@
       "cancel": "Cancel",
       "resume": "Resume",
       "dismiss": "Dismiss",
+      "stopRun": "Stop task",
+      "createPreview": "Preview new file ({{bytes}} bytes)",
+      "replacePreview": "Preview full replacement ({{bytes}} bytes)",
+      "previewTruncated": "Showing the first 2,000 characters.",
       "approvalGeneric": "Allow this operation?",
       "approvalWriteFile": "Allow writing {{path}}?",
       "approvalWriteFileGeneric": "Allow writing this file?",
@@ -146,6 +150,7 @@
       "approvalShellGeneric": "Allow running a shell command?",
       "approve": "Approve",
       "reject": "Reject",
+      "rejected": "Action rejected. The task will continue.",
       "actionError": "Could not update this run. Try again."
     },
     "sources": "Sources",

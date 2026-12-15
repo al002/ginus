@@ -13,6 +13,7 @@ from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.web_search import web_search
 from ginus.tools.builtin.write_file import write_file
 from ginus.tools.errors import ToolError, ToolResult
+from ginus.tools.files import relative_write_path, write_operation
 from ginus.tools.network import validate_url
 from ginus.tools.schemas import (
     FetchUrlArgs,
@@ -80,12 +81,17 @@ def _describe_list_files(args, runtime):
 
 
 def _describe_write_file(args, runtime):
-    return _file_capability(
-        "filesystem.write",
-        args,
-        runtime,
-        root_id="workspace",
-        path=args.path,
+    root = runtime.root("workspace")
+    relative = relative_write_path(root, args.path)
+    path = relative.as_posix()
+    operation = write_operation(root, relative)
+    return (
+        CapabilityUse(
+            spec=capability_spec("filesystem.write"),
+            target={"root_id": "workspace", "path": path},
+            normalized_arguments={**args.model_dump(mode="json"), "path": path},
+            facts={"root_authorized": True, "operation": operation},
+        ),
     )
 
 
@@ -150,7 +156,8 @@ REGISTRY = {
         description=(
             "Create or fully replace a UTF-8 text file (up to 4 MiB) in the session "
             "workspace. Provide only a workspace-relative file path, never an absolute "
-            "path. The parent directory must exist. Symbolic links and additional "
+            "path. Missing parent directories are created automatically. "
+            "Symbolic links and additional "
             "roots are forbidden. Read existing files before rewriting."
         ),
         capabilities=(capability_spec("filesystem.write"),),

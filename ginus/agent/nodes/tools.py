@@ -1,23 +1,27 @@
 """LangGraph nodes for bounded, cancellable tool calls."""
 
+import hashlib
 import json
 import time
 from datetime import datetime
+from pathlib import Path
 
 from langchain_core.messages import ToolMessage
 from langgraph.types import interrupt
 
 from ginus.agent.budget import Budget
-from ginus.agent.nodes.finalize import approval_rejected_result, terminal_result
+from ginus.agent.nodes.finalize import terminal_result
 from ginus.agent.runtime import RunContext
 from ginus.policy import ApprovalGrant
 from ginus.tools.dispatcher import PolicyApprovalRequired
+from ginus.tools.errors import tool_error
 
 
 async def prepare_tools_node(state):
     if state.get("pending_tool_calls"):
         return {}
     return {
+        "skipped_write_paths": [],
         "pending_tool_calls": [
             dict(call) for call in state["messages"][-1].tool_calls
         ]
@@ -56,24 +60,35 @@ async def tools_node(state, runtime):
     arguments = call.get("args") or {}
     approval = state.get("pending_approval")
     decision = state.get("approval_decision")
-    if approval is not None and decision == "reject":
-        return {
-            "pending_tool_calls": [],
-            "pending_approval": None,
-            "approval_decision": None,
-            "usage": budget.usage,
-            "result": approval_rejected_result(state),
-        }
-    elif approval is not None and decision == "approve":
-        requirement = approval
+    rejected = list(state.get("rejected_actions", []))
+    skipped = list(state.get("skipped_write_paths", []))
+    grant = None
+    if approval is not None and decision == "approve":
         grant = ApprovalGrant(
             approval_id=approval["request_digest"],
             session_id=state["session_id"],
             run_id=state["run_id"],
             tool_call_id=call["id"],
             request_digest=approval["request_digest"],
-            expires_at=datetime.fromisoformat(requirement["expires_at"]),
+            expires_at=datetime.fromisoformat(approval["expires_at"]),
         )
+
+    if approval is not None and decision == "reject":
+        rejected.append(approval["action_key"])
+        result = _rejection(approval, skipped)
+    elif approval is not None and grant is None:
+        result = tool_error("invalid_approval_decision")
+    elif (
+        name == "read_file"
+        and arguments.get("root_id", "workspace") == "workspace"
+        and isinstance(arguments.get("path"), str)
+        and Path(arguments["path"]).as_posix() in skipped
+    ):
+        result = tool_error(
+            "dependency_skipped",
+            detail="Skipped because the proposed write to this file was declined.",
+        )
+    else:
         try:
             async with budget.timeout():
                 result = await context.dispatcher.execute(
@@ -85,41 +100,15 @@ async def tools_node(state, runtime):
                     agent_type=state["agent_type"],
                     approval=grant,
                 )
-        except TimeoutError:
-            return {
-                "usage": budget.usage,
-                "result": terminal_result(
-                    {**state, "sources": sources}, "failed", "active_time_exhausted"
-                ),
-            }
-    else:
-        try:
-            async with budget.timeout():
-                result = await context.dispatcher.execute(
-                    name=name,
-                    arguments=arguments,
-                    session_id=state["session_id"],
-                    run_id=state["run_id"],
-                    tool_call_id=call["id"],
-                    agent_type=state["agent_type"],
-                )
         except PolicyApprovalRequired as pending:
-            requirement = pending.decision.approval
-            if requirement is None:
-                return {"pending_approval": None, "approval_decision": None}
-            return {
-                "pending_approval": {
-                    "type": "tool_approval",
-                    "tool_name": name,
-                    "tool_call_id": call["id"],
-                    "request_digest": pending.decision.request_digest,
-                    "reason_code": pending.decision.reason_code,
-                    "target": dict(pending.decision.normalized_target),
-                    "expires_at": requirement.expires_at.isoformat(),
-                },
-                "approval_decision": None,
-                "usage": budget.usage,
-            }
+            proposal = _proposal(pending)
+            if proposal["action_key"] not in rejected:
+                return {
+                    "pending_approval": proposal,
+                    "approval_decision": None,
+                    "usage": budget.usage,
+                }
+            result = _rejection(proposal, skipped)
         except TimeoutError:
             return {
                 "usage": budget.usage,
@@ -128,6 +117,10 @@ async def tools_node(state, runtime):
                 ),
             }
 
+    if grant and name == "write_file" and result["ok"]:
+        path = approval["target"]["path"]
+        if path in skipped:
+            skipped.remove(path)
     budget.charge_tool()
     context.emitter.status("tool", tool_name=name, usage=budget.usage)
     result_sources = result.get("sources") or []
@@ -140,11 +133,52 @@ async def tools_node(state, runtime):
     return {
         "messages": replies,
         "pending_tool_calls": remaining,
+        "rejected_actions": rejected,
+        "skipped_write_paths": skipped,
         "pending_approval": None,
         "approval_decision": None,
         "sources": sources,
         "usage": budget.usage,
     }
+
+
+def _proposal(pending: PolicyApprovalRequired) -> dict:
+    request, decision = pending.request, pending.decision
+    # A new call ID or a change in filesystem facts must not reset a refusal.
+    actions = [
+        [use.spec.id, dict(use.target), dict(use.normalized_arguments)]
+        for use in request.capabilities
+    ]
+    encoded = json.dumps(actions, sort_keys=True, ensure_ascii=False).encode()
+    proposal = {
+        "type": "tool_approval",
+        "tool_name": request.tool_name,
+        "tool_call_id": request.tool_call_id,
+        "action_key": hashlib.sha256(encoded).hexdigest(),
+        "request_digest": decision.request_digest,
+        "reason_code": decision.reason_code,
+        "target": dict(decision.normalized_target),
+        "expires_at": decision.approval.expires_at.isoformat(),
+    }
+    if request.tool_name == "write_file":
+        use = request.capabilities[0]
+        content = use.normalized_arguments["content"]
+        proposal["preview"] = {
+            "operation": use.facts["operation"],
+            "bytes": len(content.encode()),
+            "text": content[:2000],
+            "truncated": len(content) > 2000,
+        }
+    return proposal
+
+
+def _rejection(proposal: dict, skipped: list[str]) -> dict:
+    if proposal["tool_name"] == "write_file":
+        skipped.append(proposal["target"]["path"])
+    return tool_error(
+        "approval_rejected",
+        detail="User declined this action. It was not executed. Do not retry or bypass it.",
+    )
 
 
 def _tool_message(call: dict, name: str, result: dict, limits) -> ToolMessage:
@@ -154,7 +188,12 @@ def _tool_message(call: dict, name: str, result: dict, limits) -> ToolMessage:
             truncate_result(result, limits.max_tool_result_chars),
             ensure_ascii=False,
         )
-    return ToolMessage(content=content, tool_call_id=call["id"], name=name)
+    return ToolMessage(
+        content=content,
+        tool_call_id=call["id"],
+        name=name,
+        status="success" if result["ok"] else "error",
+    )
 
 
 def truncate_result(result: dict, limit: int) -> dict:

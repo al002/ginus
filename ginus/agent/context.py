@@ -46,7 +46,11 @@ def govern_context(messages: list, limits) -> list:
     for index, message in enumerate(governed):
         if total <= limits.max_context_chars:
             break
-        if isinstance(message, ToolMessage) and _length(message) > len(ELIDED):
+        if (
+            isinstance(message, ToolMessage)
+            and message.status != "error"
+            and _length(message) > len(ELIDED)
+        ):
             total -= _length(message) - len(ELIDED)
             governed[index] = ToolMessage(
                 content=ELIDED,

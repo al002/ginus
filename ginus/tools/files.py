@@ -124,16 +124,44 @@ def _kind(info: stat_result) -> str:
     return "other"
 
 
+def _check_directory(info: stat_result) -> None:
+    if _is_link(info):
+        raise ToolError("symlink_forbidden")
+    if not stat.S_ISDIR(info.st_mode):
+        raise ToolError("not_directory")
+
+
+def write_operation(root: RootHandle, relative: Path) -> str:
+    """Inspect the destination without creating directories during approval."""
+    root.verify()
+    path = root.path
+    try:
+        for part in relative.parent.parts:
+            path /= part
+            _check_directory(path.lstat())
+        info = (path / relative.name).lstat()
+    except FileNotFoundError:
+        return "create"
+    if _is_link(info):
+        raise ToolError("symlink_forbidden")
+    if not stat.S_ISREG(info.st_mode):
+        raise ToolError("not_regular_file")
+    return "replace"
+
+
 @contextmanager
 def _write_directory(root: RootHandle, parent: Path):
     """Pin the verified directory so a path swap cannot redirect replacement."""
-    directory = resolve_within(root, str(parent))
-    info = directory.lstat()
-    if not stat.S_ISDIR(info.st_mode):
-        raise ToolError("file_not_found")
+    root.verify()
     if os.name == "nt":
-        # Windows lacks dir_fd. resolve_within rejects junctions and reparse points.
-        yield directory, None
+        # Reject junctions and reparse points before descending.
+        directory = root.path
+        for part in parent.parts:
+            directory /= part
+            with suppress(FileExistsError):
+                directory.mkdir(mode=0o700)
+            _check_directory(directory.lstat())
+        yield resolve_within(root, str(parent)), None
         return
 
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -142,18 +170,23 @@ def _write_directory(root: RootHandle, parent: Path):
         if _identity(os.fstat(fd)) != root.identity:
             raise ToolError("root_identity_changed")
         for part in parent.parts:
+            try:
+                _check_directory(os.stat(part, dir_fd=fd, follow_symlinks=False))
+            except FileNotFoundError:
+                with suppress(FileExistsError):
+                    os.mkdir(part, mode=0o700, dir_fd=fd)
             child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
-        if not os.path.samestat(info, os.fstat(fd)):
+        directory = resolve_within(root, str(parent))
+        if not os.path.samestat(directory.lstat(), os.fstat(fd)):
             raise ToolError("root_identity_changed")
         yield Path("."), fd
     finally:
         os.close(fd)
 
 
-def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
-    """Replace the directory entry without modifying any hard-linked copies."""
+def relative_write_path(root: RootHandle, value: str) -> Path:
     path = Path(value)
     if path.is_absolute():
         # Keep symlinks and traversal components visible to the checks below.
@@ -165,6 +198,12 @@ def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
     if not relative.name or value.endswith((os.sep, os.sep + ".")):
         raise ToolError("invalid_path")
 
+    return relative
+
+
+def write_within(root: RootHandle, value: str, raw: bytes) -> Path:
+    """Replace the directory entry without modifying any hard-linked copies."""
+    relative = relative_write_path(root, value)
     with _write_directory(root, relative.parent) as (directory, fd):
         target = directory / relative.name
         try:

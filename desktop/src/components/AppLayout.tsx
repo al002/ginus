@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTextSize, type ThemePreference } from '../theme'
 import { availableModels } from '../providers/catalog'
@@ -26,6 +26,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
 }) {
   const { t } = useTranslation()
   const [toast, setToast] = useState<string | null>(null)
+  const dismissToast = useCallback(() => setToast(null), [])
   const connected = connectionState === 'connected'
   const { sessions, activeSession, updateSession, newSession: startNewSession, openSession: selectSession, renameSession, deleteSession } = useSessions(connected, key => setToast(t(key)))
   const inFlight = useRef(new Set<string>())
@@ -258,6 +259,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
 
     try {
       await conversation[action]()
+      if (action === 'reject') setToast(t('conversation.run.rejected'))
     } catch {
       setToast(t(backendSocket.state === 'connected' ? 'conversation.run.actionError' : 'conversation.waitingForService'))
     } finally {
@@ -354,6 +356,6 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     </div>
   </div>
   {settingsOpen && <SettingsPage initialSection={settingsSection} theme={theme} onThemeChange={onThemeChange} textSize={textSize} onTextSizeChange={setTextSize} providers={providers} defaultModel={defaultModel} providerDetailStatus={providerDetailStatus} onProviderOpen={loadProviderDetail} onProviderChange={updateProvider} onDefaultChange={chooseDefault} onBack={returnToApp} />}
-  <Toast message={toast} onDismiss={() => setToast(null)} />
+  <Toast message={toast} onDismiss={dismissToast} />
   </>
 }

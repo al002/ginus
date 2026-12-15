@@ -7,6 +7,7 @@ export type RunAction = 'cancel' | 'resume' | 'dismiss' | 'approve' | 'reject'
 
 type ApprovalDetails = {
   tool_name?: string
+  preview?: { operation: "create" | "replace"; bytes: number; text: string; truncated: boolean }
   target?: Record<string, unknown>
 }
 
@@ -42,6 +43,7 @@ export function RunStatus({ run, disabled, onAction }: {
     : null
 
   if (approval) {
+    const preview = approval.preview
     return (
       <div className="run-status approval-card" role="status" aria-live="polite">
         <div className="approval-copy">
@@ -50,6 +52,15 @@ export function RunStatus({ run, disabled, onAction }: {
             <strong>{t('conversation.run.approvalTitle')}</strong>
           </div>
           <p>{approvalDescription(approval, t)}</p>
+          {preview && (
+            <details className="approval-preview">
+              <summary>
+                {t(preview.operation === 'replace' ? 'conversation.run.replacePreview' : 'conversation.run.createPreview', { bytes: preview.bytes })}
+              </summary>
+              <pre>{preview.text}</pre>
+              {preview.truncated && <p>{t('conversation.run.previewTruncated')}</p>}
+            </details>
+          )}
         </div>
         <div className="run-actions approval-actions">
           <button type="button" className="approval-button is-approve" disabled={disabled} onClick={() => onAction('approve')}>
@@ -59,6 +70,9 @@ export function RunStatus({ run, disabled, onAction }: {
           <button type="button" className="approval-button is-reject" disabled={disabled} onClick={() => onAction('reject')}>
             <Icon name="close" size={15} />
             <span>{t('conversation.run.reject')}</span>
+          </button>
+          <button type="button" className="approval-button" disabled={disabled} onClick={() => onAction('dismiss')}>
+            {t('conversation.run.stopRun')}
           </button>
         </div>
       </div>

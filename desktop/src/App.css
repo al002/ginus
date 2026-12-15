@@ -161,10 +161,13 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .run-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; max-width: 720px; margin: 0 auto 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .approval-card { align-items: stretch; gap: 16px; margin-bottom: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--ui-radius-panel); background: var(--surface); box-shadow: var(--shadow-composer); }
-.approval-copy { min-width: 0; display: grid; gap: 2px; }
+.approval-copy { flex: 1 1 260px; min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: 2px; }
 .approval-heading { display: flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale)); }
 .approval-heading strong { color: var(--text); font-weight: 650; }
 .approval-copy p { color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale)); }
+.approval-preview { font-size: calc(12px * var(--ui-text-scale)); }
+.approval-preview summary { cursor: pointer; }
+.approval-preview pre { white-space: pre-wrap; max-height: 20vh; overflow: auto; padding: 8px; background: var(--surface-muted); color: var(--text); }
 .approval-actions { flex-shrink: 0; align-items: center; gap: 8px; }
 .approval-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 6px 4px; border: 0; border-radius: var(--ui-radius-control); color: var(--text-secondary); background: transparent; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; }
 .approval-button:hover { color: var(--text); background: transparent; }

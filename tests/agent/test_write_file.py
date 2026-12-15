@@ -8,7 +8,7 @@ import pytest
 from ginus.agent.budget import Limits
 from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.write_file import write_file
-from ginus.tools.dispatcher import ToolDispatcher
+from ginus.tools.dispatcher import PolicyApprovalRequired, ToolDispatcher
 from ginus.tools.errors import ToolError
 from ginus.tools.files import MAX_FILE_BYTES, RootHandle
 from ginus.tools.registry import registry_for, tool_schemas
@@ -41,10 +41,11 @@ def test_write_file_dispatch_and_scope(runtime):
                     credentials=None,
                 )
                 args = {"path": "file.txt", "content": "hello"}
-                result = await dispatcher.execute(name="write_file", arguments=args)
                 if mode == "agent":
-                    assert result["ok"]
+                    with pytest.raises(PolicyApprovalRequired):
+                        await dispatcher.execute(name="write_file", arguments=args)
                 else:
+                    result = await dispatcher.execute(name="write_file", arguments=args)
                     assert result["error"]["code"] == "unknown_tool"
             result = await dispatcher.execute(
                 name="write_file", arguments={**args, "root_id": "extra"}
@@ -52,7 +53,7 @@ def test_write_file_dispatch_and_scope(runtime):
             assert result["error"]["code"] == "invalid_arguments"
 
     asyncio.run(check())
-    assert (runtime.root("workspace").path / "file.txt").read_text() == "hello"
+    assert not (runtime.root("workspace").path / "file.txt").exists()
     assert not list(runtime.root("extra").path.iterdir())
 
 
@@ -96,12 +97,13 @@ def test_write_utf8_and_replace_hard_link(runtime):
         ("/file", "path_outside_root"),
         (".", "invalid_path"),
         ("bad\0name", "invalid_path"),
-        ("missing/file", "file_not_found"),
+        ("blocked/file", "not_directory"),
         ("notes", "not_regular_file"),
     ],
 )
 def test_invalid_destination(runtime, path, code):
     (runtime.root("workspace").path / "notes").mkdir()
+    (runtime.root("workspace").path / "blocked").write_text("file")
     with pytest.raises(ToolError, match=code):
         write_file(WriteFileArgs(path=path, content="text"), runtime)
 
@@ -114,7 +116,7 @@ def test_refuse_symlinks(runtime):
         (workspace / "file").symlink_to(extra / "file")
     except (NotImplementedError, PermissionError):
         pytest.skip("Cannot create symbolic links")
-    for path in ("link/file", "file"):
+    for path in ("link/file", "link/new/file", "file"):
         with pytest.raises(ToolError, match="symlink_forbidden"):
             write_file(WriteFileArgs(path=path, content="text"), runtime)
     assert not list(extra.iterdir())

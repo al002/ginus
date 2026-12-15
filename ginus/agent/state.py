@@ -37,6 +37,8 @@ class RunState(TypedDict):
     pending_tool_calls: list[dict]
     pending_approval: dict | None
     approval_decision: str | None
+    rejected_actions: list[str]
+    skipped_write_paths: list[str]
     usage: Usage
     sources: list[Source]
     result: RunResult | None
@@ -65,6 +67,8 @@ def initial_state(
         "pending_tool_calls": [],
         "pending_approval": None,
         "approval_decision": None,
+        "rejected_actions": [],
+        "skipped_write_paths": [],
         "usage": {"model_calls": 0, "tool_calls": 0, "active_ms": 0},
         "sources": [],
         "result": None,

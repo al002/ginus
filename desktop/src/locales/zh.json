@@ -130,6 +130,10 @@
       "cancel": "取消",
       "resume": "恢复",
       "dismiss": "放弃",
+      "stopRun": "停止任务",
+      "createPreview": "预览新建文件（{{bytes}} 字节）",
+      "replacePreview": "预览完整覆盖内容（{{bytes}} 字节）",
+      "previewTruncated": "仅显示前 2,000 个字符。",
       "approvalGeneric": "是否允许执行此操作？",
       "approvalWriteFile": "是否允许写入 {{path}}？",
       "approvalWriteFileGeneric": "是否允许写入这个文件？",
@@ -146,6 +150,7 @@
       "approvalShellGeneric": "是否允许运行 Shell 命令？",
       "approve": "批准",
       "reject": "拒绝",
+      "rejected": "已拒绝本次操作，任务将继续。",
       "actionError": "无法更新任务状态，请重试。"
     },
     "sources": "来源",
