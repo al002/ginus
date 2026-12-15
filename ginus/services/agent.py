@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -82,21 +83,31 @@ class AgentService:
             session = await asyncio.to_thread(self.sessions.get, sid)
             if session is None:
                 raise NotFoundError("session_not_found")
-            if session.get("deletion_state") == "deleting":
-                raise ConflictError("session_deleting")
-            task = self._tasks.get(sid)
-            if task is not None:
-                raise ConflictError("run_busy")
-            open_run = await asyncio.to_thread(self.runs.get_open, sid)
-            if open_run is not None:
-                raise ConflictError("run_open")
+            user, run = await self._submit_locked(session=session, text=text)
+        return self._announce_submission(sid, user, run)
 
-            user = await asyncio.to_thread(
-                self.conversations.append_user,
-                sid,
-                text=text,
-                agent_type=session["agent_type"],
-            )
+    async def submit_first(
+        self, *, session_id: UUID, text: str, create_session: Callable[[], dict]
+    ) -> dict:
+        sid = str(session_id)
+        async with self._lock(sid):
+            created = await asyncio.to_thread(create_session)
+            user, run = await self._submit_locked(session=created["session"], text=text)
+        return self._announce_submission(sid, user, run)
+
+    async def _submit_locked(self, *, session: Session, text: str) -> tuple[dict, Run]:
+        sid = session["session_id"]
+        if session.get("deletion_state") == "deleting":
+            raise ConflictError("session_deleting")
+        if sid in self._tasks:
+            raise ConflictError("run_busy")
+        if await asyncio.to_thread(self.runs.get_open, sid) is not None:
+            raise ConflictError("run_open")
+
+        user = await asyncio.to_thread(
+            self.conversations.append_user, sid, text=text, agent_type=session["agent_type"]
+        )
+        try:
             touch = getattr(self.sessions, "touch", None)
             if touch is not None:
                 await asyncio.to_thread(touch, sid)
@@ -107,10 +118,40 @@ class AgentService:
                 model=session["model"],
                 agent_type=session["agent_type"],
             )
-            self.scheduler.start(sid, run["run_id"], self._execute(session, run))
+            execution = self._execute(session, run)
+            try:
+                self.scheduler.start(sid, run["run_id"], execution)
+            except Exception:
+                execution.close()
+                raise
+        except Exception:
+            try:
+                await self._repair_submission(session, user["message_id"])
+            except Exception:  # noqa: BLE001 - preserve the original failure
+                logger.error("[run] submission_repair_failed session_id=%s", sid)
+            raise
+        return user, run
 
-        self.hub.emit(sid, message_appended_event(sid, user))
-        self.hub.emit(sid, run_status_event(sid, run["run_id"], "running"))
+    async def _repair_submission(self, session: Session, user_message_id: str) -> None:
+        sid = session["session_id"]
+        run = await asyncio.to_thread(self.runs.get_by_message_id, sid, user_message_id)
+        if run is None:
+            await asyncio.to_thread(
+                self.runs.recover_row,
+                session_id=sid,
+                user_message_id=user_message_id,
+                model=session["model"],
+                agent_type=session["agent_type"],
+            )
+        elif run["status"] == "running":
+            await asyncio.to_thread(self.runs.mark_interrupted, run["run_id"])
+
+    def _announce_submission(self, sid: str, user: dict, run: Run) -> dict:
+        try:
+            self.hub.emit(sid, message_appended_event(sid, user))
+            self.hub.emit(sid, run_status_event(sid, run["run_id"], "running"))
+        except Exception:  # noqa: BLE001 - the run is already scheduled
+            logger.warning("[run] submission_notification_failed run_id=%s", run["run_id"])
         return {
             "run_id": run["run_id"],
             "user_message_id": user["message_id"],
@@ -379,6 +420,14 @@ class AgentService:
             self.scheduler.start(sid, rid, self._execute(session, claimed))
         self.hub.emit(sid, run_status_event(sid, rid, "running"))
         return {"run_id": rid, "status": "running"}
+
+    async def update_session(self, session_id: UUID, changes: dict) -> Session:
+        sid = str(session_id)
+        async with self._lock(sid):
+            session = await asyncio.to_thread(self.sessions.update, sid, changes)
+            if session is None:
+                raise NotFoundError("session_not_found")
+            return session
 
     async def delete_session(self, session_id: UUID) -> None:
         sid = str(session_id)

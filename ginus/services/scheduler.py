@@ -23,7 +23,11 @@ class RunScheduler:
         self, sid: str, rid: str, coroutine: Coroutine[object, object, None]
     ) -> None:
         self.cancel[rid] = asyncio.Event()
-        self.tasks[sid] = asyncio.create_task(coroutine)
+        try:
+            self.tasks[sid] = asyncio.create_task(coroutine)
+        except Exception:
+            self.cancel.pop(rid, None)
+            raise
 
     async def shutdown(self) -> None:
         self.shutting_down = True

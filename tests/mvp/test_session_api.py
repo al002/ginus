@@ -148,6 +148,7 @@ def test_update_and_clear_extra_roots(client, session, root, app):
         {"session_id": str(uuid4())},
         {"workspace_id": str(uuid4())},
         {"provider_id": str(uuid4())},
+        {"task_id": str(uuid4())},
         {"model": "other"},
         {"deletion_state": "deleting"},
         {"messages_relpath": "messages.jsonl"},

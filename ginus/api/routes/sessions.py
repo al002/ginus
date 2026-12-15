@@ -29,13 +29,12 @@ def get_session(session_id: UUID, repository: SessionsDep):
 
 
 @router.patch("/{session_id}", response_model=SessionResponse)
-def update_session(session_id: UUID, payload: SessionUpdate, repository: SessionsDep):
-    session = repository.update(
-        str(session_id), payload.model_dump(mode="json", exclude_unset=True)
+async def update_session(
+    session_id: UUID, payload: SessionUpdate, service: AgentServiceDep
+):
+    return await service.update_session(
+        session_id, payload.model_dump(mode="json", exclude_unset=True)
     )
-    if session is None:
-        raise NotFoundError("session_not_found")
-    return session
 
 
 @router.delete("/{session_id}", status_code=204, response_class=Response)

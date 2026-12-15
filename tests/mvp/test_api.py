@@ -350,6 +350,7 @@ def test_session_can_be_recreated_after_delete(session_app, tmp_path):
         {"title": ""},
         {"model": ""},
         {"provider_id": "not-a-uuid"},
+        {"task_id": str(uuid4())},
         {"extra_roots": []},
     ],
 )
