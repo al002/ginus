@@ -23,6 +23,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "001_initial.sql"),
     Migration(2, "002_tool_executions.sql"),
     Migration(3, "003_tasks.sql"),
+    Migration(4, "004_task_run_source.sql"),
 )
 
 

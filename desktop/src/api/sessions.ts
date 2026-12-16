@@ -6,6 +6,7 @@ export type SessionResponse = {
   agent_type: Session["mode"]
   session_id: string
   task_id: string | null
+  task_run_source?: 'manual' | 'schedule' | null
   title: string
   created_at: string
   updated_at: string
@@ -14,12 +15,19 @@ export type SessionResponse = {
 }
 
 function metadata(value: SessionResponse) {
+  const remote = {
+    providerId: value.provider_id,
+    model: value.model,
+    updatedAt: value.updated_at,
+    taskId: value.task_id,
+    ...(value.task_run_source !== undefined ? { taskRunSource: value.task_run_source } : {}),
+  }
   return {
     id: value.session_id,
     mode: value.agent_type,
     title: value.title,
     createdAt: Date.parse(value.created_at),
-    remote: { providerId: value.provider_id, model: value.model, updatedAt: value.updated_at, taskId: value.task_id },
+    remote,
   }
 }
 

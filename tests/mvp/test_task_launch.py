@@ -70,6 +70,7 @@ async def test_rerun_and_follow_up_keep_separate_workspaces(runtime, tmp_path):
         sid = accepted["session_id"]
         session = agent.sessions.get(sid)
         assert session["task_id"] == str(key)
+        assert session["task_run_source"] == "manual"
         assert session["title"] == values.name and session["extra_roots"] == []
         workspace = agent.executor.workspaces.get(session["workspace_id"])
         assert workspace["root_path"] == str(tmp_path / root / sid)

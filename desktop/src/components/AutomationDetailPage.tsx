@@ -8,13 +8,14 @@ import { AutomationForm, AutomationSchedule, DeleteAutomationButton } from './Au
 import { FormButton, FormSwitch } from './FormControls'
 import { Icon } from './Icon'
 
-export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, onSetEnabled, onDelete, onOpenRun }: {
+export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, onSetEnabled, onDelete, onRunNow, onOpenRun }: {
   providers: Provider[]
   defaultModel: string | null
   task: Automation
   onUpdate: (taskId: string, config: AutomationConfig) => Promise<boolean>
   onSetEnabled: (taskId: string, enabled: boolean) => Promise<boolean>
   onDelete: (taskId: string) => Promise<void>
+  onRunNow: (task: Automation) => Promise<boolean>
   onOpenRun: (session: Session) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -25,6 +26,7 @@ export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, 
   const [historyLoading, setHistoryLoading] = useState(true)
   const [historyLoadingMore, setHistoryLoadingMore] = useState(false)
   const [historyError, setHistoryError] = useState(false)
+  const [runningNow, setRunningNow] = useState(false)
   const date = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
     year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: task.timezone,
   })
@@ -64,8 +66,11 @@ export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, 
       <header className="automation-detail-head">
         <h1>{task.name}</h1>
         <div className="automation-detail-actions">
-          <FormButton variant="primary" disabled title={t('automations.manualRunUnavailable')}>
-            <Icon name="play" size={14} />{t('automations.runNow')}
+          <FormButton variant="primary" disabled={runningNow || editing} onClick={async () => {
+            setRunningNow(true)
+            try { await onRunNow(task) } finally { setRunningNow(false) }
+          }}>
+            <Icon name="play" size={14} />{t(runningNow ? 'automations.runningNow' : 'automations.runNow')}
           </FormButton>
           <FormButton disabled={changingEnabled || editing} onClick={() => setEditing(true)} aria-expanded={editing}>{t('automations.edit')}</FormButton>
           <DeleteAutomationButton task={task} onDelete={onDelete} disabled={changingEnabled || editing} />
@@ -100,11 +105,15 @@ export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, 
         {!historyLoading && !historyError && !history.length && <p className="automation-history-empty">{t('automations.noRuns')}</p>}
         {history.length > 0 && <ul className="automation-run-list">
           {history.map(({ session, status }) => <li className="automation-run" key={session.id}>
-            <div>
-              <span>{date.format(session.createdAt)} · {t(`automations.runStatus.${status}`, { defaultValue: status })}</span>
-              {session.title && <p>{session.title}</p>}
-            </div>
-            <FormButton variant="text" className="automation-open-run" onClick={() => onOpenRun(session)}>{t('automations.openRun')} <Icon name="chevron" size={14} /></FormButton>
+            <button type="button" className="automation-run-open" onClick={() => onOpenRun(session)}>
+              <span className="automation-run-copy">
+              <span>{date.format(session.createdAt)} · {t(`automations.runStatus.${status}`, { defaultValue: status })}
+                {session.remote?.taskRunSource && <> · {t(`automations.runSource.${session.remote.taskRunSource}`)}</>}
+              </span>
+              {session.title && <span>{session.title}</span>}
+              </span>
+              <span className="automation-run-link">{t('automations.openRun')} <Icon name="chevron" size={14} /></span>
+            </button>
           </li>)}
         </ul>}
         {historyError && <p className="automation-history-empty">{t('automations.historyError')}</p>}

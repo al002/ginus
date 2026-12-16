@@ -30,6 +30,7 @@ class SessionService:
     def create(
         self, *, session_id: UUID, provider_id: UUID, model: str, title: str,
         agent_type: str, task_id: UUID | None = None,
+        task_run_source: str | None = None,
     ) -> dict:
         with self._lock:
             return self._create(
@@ -39,11 +40,13 @@ class SessionService:
                 model=model,
                 title=title,
                 task_id=task_id,
+                task_run_source=task_run_source,
             )
 
     def _create(
         self, *, session_id: UUID, provider_id: UUID, model: str, title: str,
         agent_type: str, task_id: UUID | None = None,
+        task_run_source: str | None = None,
     ) -> dict:
         session_key = str(session_id)
         task_key = str(task_id) if task_id is not None else None
@@ -55,6 +58,7 @@ class SessionService:
                 or existing["model"] != model
                 or existing["title"] != title
                 or existing["task_id"] != task_key
+                or existing.get("task_run_source") != task_run_source
             ):
                 raise ConflictError("session_id_conflict")
             workspace = self._workspaces.get(existing["workspace_id"])
@@ -99,6 +103,7 @@ class SessionService:
                     "title": title,
                     "extra_roots": [],
                     "task_id": task_key,
+                    "task_run_source": task_run_source,
                 }
             )
         except BaseException:

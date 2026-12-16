@@ -216,6 +216,7 @@ class TaskResponse(TaskConfig):
 
 class _SessionFields(BaseModel):
     task_id: UUID | None
+    task_run_source: Literal["manual", "schedule"] | None = None
     session_id: UUID
     workspace_id: UUID
     agent_type: Literal["agent", "ask", "plan"]

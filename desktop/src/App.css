@@ -263,10 +263,16 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .automation-prompt { overflow-wrap: anywhere; white-space: pre-wrap; }
 .automation-history-hint { color: var(--text-muted); }
 .automation-run-list { display: grid; gap: var(--space-stack); }
-.automation-run { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.automation-run p { margin-top: var(--space-related); overflow-wrap: anywhere; }
-.automation-open-run { flex-shrink: 0; color: var(--accent); text-decoration: none; }
+.automation-run { display: flex; padding: 0; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.automation-run-open { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); width: 100%; padding: var(--space-3); border: 0; border-radius: inherit; background: transparent; color: inherit; text-align: left; }
+.automation-run-open:hover { background: var(--hover); }
+.automation-run-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.automation-run-copy { display: grid; gap: var(--space-related); min-width: 0; }
+.automation-run-copy > span:last-child { overflow-wrap: anywhere; }
+.automation-run-link { display: inline-flex; align-items: center; gap: var(--space-tight); flex-shrink: 0; color: var(--accent); }
 .automation-history-empty { padding-block: var(--space-2); color: var(--text-muted); }
+.task-run-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); padding: var(--space-2) var(--page-gutter); border-bottom: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); font-size: var(--type-caption); }
+.task-run-banner .text-button { display: inline-flex; align-items: center; gap: var(--space-tight); flex-shrink: 0; color: var(--accent); }
 
 /* Settings */
 .settings-shell { display: flex; height: 100dvh; overflow: hidden; background: var(--bg); }

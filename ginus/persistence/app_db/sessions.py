@@ -51,8 +51,8 @@ class SessionRepository:
                 row = connection.execute(
                     """INSERT INTO sessions (
                         session_id, workspace_id, provider_id, agent_type, model, title,
-                        extra_roots, created_at, updated_at, task_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+                        extra_roots, created_at, updated_at, task_id, task_run_source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
                     (
                         values.get("session_id") or str(uuid4()),
                         values["workspace_id"],
@@ -64,6 +64,7 @@ class SessionRepository:
                         now,
                         now,
                         values.get("task_id"),
+                        values.get("task_run_source"),
                     ),
                 ).fetchone()
             except sqlite3.IntegrityError as error:

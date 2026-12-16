@@ -50,7 +50,7 @@ def test_upgrade_twice(tmp_path, monkeypatch, version):
             for row in db.execute(
                 "SELECT version FROM schema_migrations ORDER BY version"
             )
-        ] == [1, 2, 3]
+        ] == [1, 2, 3, 4]
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert not db.execute("SELECT * FROM tasks").fetchall()
         indexes = {

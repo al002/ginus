@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { createTask, deleteTask, listTaskSessionPage, listTasks, replaceTask, setTaskEnabled } from '../src/api/tasks.ts'
+import { createTask, deleteTask, listTaskSessionPage, listTasks, replaceTask, runTaskNow, setTaskEnabled } from '../src/api/tasks.ts'
 
 const originalFetch = globalThis.fetch
 afterEach(() => {
@@ -72,7 +72,7 @@ test('loads task session history and maps the pagination cursor', async t => {
     requestedPath = new URL(url).pathname + new URL(url).search
     return Response.json({
       items: [{
-        session_id: 'session-1', task_id: 'task-1', title: 'Daily notes', agent_type: 'plan',
+        session_id: 'session-1', task_id: 'task-1', task_run_source: 'schedule', title: 'Daily notes', agent_type: 'plan',
         provider_id: 'provider-1', model: 'model-a', created_at: '2026-12-16T01:00:00Z',
         updated_at: '2026-12-16T01:01:00Z', display_status: 'completed',
       }],
@@ -85,10 +85,25 @@ test('loads task session history and maps the pagination cursor', async t => {
   assert.equal(page.items[0].session.id, 'session-1')
   assert.equal(page.items[0].session.mode, 'plan')
   assert.equal(page.items[0].session.remote.taskId, 'task-1')
+  assert.equal(page.items[0].session.remote.taskRunSource, 'schedule')
   assert.equal(page.items[0].status, 'completed')
   assert.equal(new Date(page.items[0].session.createdAt).toISOString(), '2026-12-16T01:00:00.000Z')
   assert.equal(page.nextCursor, 'cursor value')
 
   await listTaskSessionPage('task-1', 'next cursor')
   assert.equal(requestedPath, '/v1/tasks/task-1/sessions?cursor=next%20cursor')
+})
+
+test('starts a task immediately and returns the accepted session id', async t => {
+  globalThis.window = { __GINUS_API_TOKEN__: 'test-token' }
+  let call
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    call = { path: new URL(url).pathname, method: init.method }
+    return Response.json({ session_id: 'session-2', run_id: 'run-2', user_message_id: 'message-2', status: 'running' }, { status: 202 })
+  })
+
+  const accepted = await runTaskNow('task-1')
+  assert.deepEqual(call, { path: '/v1/tasks/task-1/run', method: 'POST' })
+  assert.equal(accepted.session_id, 'session-2')
+  assert.equal(accepted.status, 'running')
 })

@@ -77,6 +77,10 @@ export async function setTaskEnabled(taskId: string, enabled: boolean) {
   return automationFromTask(await httpApi.patch<TaskResponse>(`${taskPath(taskId)}/enabled`, { enabled }))
 }
 
+export function runTaskNow(taskId: string) {
+  return httpApi.post<{ session_id: string; run_id: string; user_message_id: string; status: 'running' }>(`${taskPath(taskId)}/run`)
+}
+
 export function deleteTask(taskId: string) {
   return httpApi.delete<void>(taskPath(taskId))
 }

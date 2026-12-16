@@ -48,6 +48,7 @@ class Session(TypedDict):
     extra_roots: list[SessionRoot]
     deletion_state: Literal["active", "deleting"]
     task_id: str | None
+    task_run_source: Literal["manual", "schedule"] | None
     created_at: str
     updated_at: str
 

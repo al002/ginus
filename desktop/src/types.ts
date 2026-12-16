@@ -6,7 +6,7 @@ export type Attachment = { id: string; name: string; size: number }
 export type ExecutionState = 'idle' | 'creating'
 
 export type Session = {
-  remote?: { providerId: string; model: string; updatedAt: string; taskId: string | null }
+  remote?: { providerId: string; model: string; updatedAt: string; taskId: string | null; taskRunSource?: 'manual' | 'schedule' | null }
   id: string
   title: string
   draft: string

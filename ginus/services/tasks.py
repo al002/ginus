@@ -178,7 +178,7 @@ class TaskService:
     async def run_now(self, task_id: UUID) -> LaunchAccepted:
         async with self._lock(str(task_id)):
             task = await asyncio.to_thread(self.get_task, task_id)
-            return await self._launch(task)
+            return await self._launch(task, source="manual")
 
     async def run_due(self, task_id: UUID, observed: str) -> LaunchAccepted | None:
         key = str(task_id)
@@ -190,12 +190,14 @@ class TaskService:
             )
             if task is None:
                 return None
-            return await self._launch(task)
+            return await self._launch(task, source="schedule")
 
-    async def _launch(self, task: Task) -> LaunchAccepted:
+    async def _launch(
+        self, task: Task, *, source: Literal["manual", "schedule"]
+    ) -> LaunchAccepted:
         # A cancelled caller must keep the task lock until the worker threads
         # and the launch record have finished, even on repeated cancellation.
-        launch = asyncio.create_task(self._submit_first(task))
+        launch = asyncio.create_task(self._submit_first(task, source=source))
         try:
             return await asyncio.shield(launch)
         except asyncio.CancelledError:
@@ -208,7 +210,9 @@ class TaskService:
                 launch.exception()
             raise
 
-    async def _submit_first(self, task: Task) -> LaunchAccepted:
+    async def _submit_first(
+        self, task: Task, *, source: Literal["manual", "schedule"]
+    ) -> LaunchAccepted:
         sid = uuid4()
         created = False
 
@@ -219,6 +223,7 @@ class TaskService:
                 provider_id=UUID(task["provider_id"]),
                 title=task["name"],
                 task_id=UUID(task["task_id"]),
+                task_run_source=source,
                 model=task["model"],
                 agent_type=task["agent_type"],
             )

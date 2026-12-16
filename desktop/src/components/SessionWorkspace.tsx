@@ -4,6 +4,9 @@ import type { ActiveRun } from '../conversation/reducer'
 import { Composer, type ComposerProps, type ComposerState } from './Composer'
 import { MessageList } from './MessageList'
 import { RunStatus, type RunAction } from './RunStatus'
+import { Icon } from './Icon'
+
+export type TaskRunBanner = { taskName: string; onReturn: () => void }
 
 type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'state'> & {
   busy: boolean
@@ -13,9 +16,10 @@ type SessionWorkspaceProps = Omit<ComposerProps, 'hasMessages' | 'state'> & {
   onRunAction: (action: RunAction) => void
   onEdit?: (id: string, text: string) => void
   onResumeStopped?: (runId: string) => void
+  taskRunBanner?: TaskRunBanner | null
 }
 
-export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled, onRunAction, onEdit, onResumeStopped, ...composerProps }: SessionWorkspaceProps) {
+export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled, onRunAction, onEdit, onResumeStopped, taskRunBanner, ...composerProps }: SessionWorkspaceProps) {
   const { t } = useTranslation()
   const hasMessages = messages.length > 0
 
@@ -32,6 +36,12 @@ export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled
 
   return (
     <section className={welcome ? 'record is-new' : 'record'} aria-label={t('layout.conversation')}>
+      {taskRunBanner && <div className="task-run-banner">
+        <span>{t('automations.taskRunBanner', { name: taskRunBanner.taskName })}</span>
+        <button type="button" className="text-button" onClick={taskRunBanner.onReturn}>
+          <Icon name="back" size={14} />{t('automations.returnToTasks')}
+        </button>
+      </div>}
       {!welcome && <MessageList onEdit={onEdit} messages={messages} visible={composerProps.visible} onResume={onResumeStopped} />}
       <div className="composer-dock">
         {welcome && <header className="welcome" data-enter="">
