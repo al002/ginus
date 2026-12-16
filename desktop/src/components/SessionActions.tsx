@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Session } from '../types'
 import { Icon } from './Icon'
+import { positionPopover } from './popover'
 
 export type SessionActionsProps = {
   onRenameSession: (session: Session, title: string) => Promise<void>
@@ -43,15 +44,15 @@ export function SessionActions({ session, onRenameSession, onDeleteSession }: Se
 
   const action = t(deleting ? 'layout.delete' : 'layout.rename')
   return <>
-    <button ref={trigger} type="button" className="schedule-more" aria-label={t('layout.sessionActions', { title: session.title || session.draft })} popoverTarget={id}
-      onClick={event => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        if (menu.current) {
-          menu.current.style.right = Math.max(6, window.innerWidth - rect.right) + 'px'
-          menu.current.style.top = Math.max(6, rect.bottom + 104 > window.innerHeight ? rect.top - 98 : rect.bottom + 2) + 'px'
-        }
-      }}><Icon name="more" size={16} /></button>
-    <div id={id} ref={menu} popover="auto" className="session-menu">
+    <button ref={trigger} type="button" className="schedule-more" aria-label={t('layout.sessionActions', { title: session.title || session.draft })} popoverTarget={id}>
+      <Icon name="more" size={16} />
+    </button>
+    <div id={id} ref={menu} popover="auto" className="session-menu" onToggle={event => {
+      if (event.newState !== 'open' || !trigger.current) return
+      const rect = trigger.current.getBoundingClientRect()
+      const edge = positionPopover(event.currentTarget, rect)
+      event.currentTarget.style.right = Math.max(edge, window.innerWidth - rect.right) + 'px'
+    }}>
       <button type="button" onClick={() => edit(false)}>{t('layout.rename')}</button>
       <div className="session-menu-divider" />
       <button type="button" className="is-danger" onClick={() => edit(true)}>{t('layout.delete')}</button>

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from './Icon'
+import { positionPopover } from './popover'
 
 type DropdownOption<Value extends string> = {
   value: Value
@@ -37,16 +38,8 @@ export function Dropdown<Value extends string>({ label, value, options, onChange
     if (!button || !menu?.matches(':popover-open')) return
 
     const rect = button.getBoundingClientRect()
-    const edge = 8
-    const gap = 4
-    const above = rect.top - gap - edge
-    const below = window.innerHeight - rect.bottom - gap - edge
-    const showAbove = below < menu.scrollHeight && above > below
-
+    const edge = positionPopover(menu, rect)
     menu.style.minWidth = `${Math.min(rect.width, window.innerWidth - 2 * edge)}px`
-    menu.style.maxHeight = `${Math.max(0, showAbove ? above : below)}px`
-    menu.style.top = showAbove ? 'auto' : `${rect.bottom + gap}px`
-    menu.style.bottom = showAbove ? `${window.innerHeight - rect.top + gap}px` : 'auto'
     menu.style.left = `${Math.max(edge, Math.min(rect.left, window.innerWidth - menu.offsetWidth - edge))}px`
   }
 

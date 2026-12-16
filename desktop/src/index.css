@@ -41,13 +41,29 @@
   --motion-feedback: 120ms;
   --motion-enter: 220ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
+  /* Fixed 4px grid. Text scaling stays independent of layout spacing. */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
+  --space-14: 56px;
+  --space-16: 64px;
+
+  /* Keep nested relationships closer than their surrounding groups. */
+  --space-tight: var(--space-1);   /* icon + label, value + hint */
+  --space-related: var(--space-2); /* controls in one action group */
+  --space-stack: var(--space-3);   /* adjacent content blocks */
+  --space-group: var(--space-4);   /* distinct groups within a panel */
+  --space-section: var(--space-6); /* independent sections */
+  --page-gutter: var(--space-10);
+  --popover-gap: var(--space-tight);
+  --popover-edge: var(--space-related);
   --layer-sidebar: 30;
   --layer-backdrop: 20;
 }
@@ -126,39 +142,39 @@
 
 @layer components {
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-  .skip-link { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 8px 14px; border-radius: var(--ui-radius-control); color: var(--on-ink); background: var(--ink); font-size: calc(12px * var(--ui-text-scale)); }
-  .skip-link:focus { top: 8px; }
+  .skip-link { position: fixed; top: -100px; left: var(--space-4); z-index: 100; padding: var(--space-2) var(--space-4); border-radius: var(--ui-radius-control); color: var(--on-ink); background: var(--ink); font-size: calc(12px * var(--ui-text-scale)); }
+  .skip-link:focus { top: var(--space-2); }
   .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex-shrink: 0; border: 0; border-radius: var(--ui-radius-control); background: transparent; color: var(--text-secondary); }
   .icon-button:hover, .icon-button.is-active { background: var(--hover); color: var(--text); }
-  .button-primary, .button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 12px; border-radius: var(--ui-radius-control); font-size: calc(12.5px * var(--ui-text-scale)); font-weight: 550; }
+  .button-primary, .button-secondary { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-tight); min-height: 30px; padding: var(--space-1) var(--space-3); border-radius: var(--ui-radius-control); font-size: calc(12.5px * var(--ui-text-scale)); font-weight: 550; }
   .button-primary { border: 1px solid var(--ink); background: var(--ink); color: var(--on-ink); }
   .button-primary:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
   .button-secondary { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
   .button-secondary:hover { background: var(--hover); }
-  .text-button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0; color: var(--text); background: transparent; border: 0; font-size: calc(12.5px * var(--ui-text-scale)); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .text-button { display: inline-flex; align-items: center; gap: var(--space-tight); min-height: 28px; padding: 0; color: var(--text); background: transparent; border: 0; font-size: calc(12.5px * var(--ui-text-scale)); font-weight: 500; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
   .text-button:hover { text-decoration-thickness: 2px; }
   .text-button:disabled { color: var(--text-muted); text-decoration-color: var(--border-strong); }
   .brand-mark { width: var(--mark-size); height: var(--mark-size); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 26%; color: var(--on-ink); background: var(--ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%); }
   .brand-mark svg { width: 72%; height: 72%; }
-  .rail-label { padding: 0 8px 8px; font-size: calc(11px * var(--ui-text-scale)); font-weight: 600; color: var(--text-muted); }
+  .rail-label { padding: 0 var(--space-2) var(--space-2); font-size: calc(11px * var(--ui-text-scale)); font-weight: 600; color: var(--text-muted); }
   .switch-input { position: relative; appearance: none; width: 30px; height: 18px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface-muted); flex-shrink: 0; cursor: pointer; transition: background var(--motion-feedback), border-color var(--motion-feedback); }
   .switch-input::after { content: ''; display: block; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); transition: transform var(--motion-feedback), background var(--motion-feedback); }
   .switch-input:checked { background: var(--ink); border-color: var(--ink); }
   .switch-input:checked::after { transform: translateX(12px); background: var(--on-ink); }
   .switch-input:disabled { opacity: .5; cursor: not-allowed; }
-  .field { padding: 14px 0; border-bottom: 1px solid var(--border); }
+  .field { padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
   .field:last-child { border-bottom: 0; }
-  .field > label { display: block; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; margin-bottom: 6px; }
-  .field input { width: 100%; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--ui-radius-control); background: var(--surface); font-size: calc(13px * var(--ui-text-scale)); }
+  .field > label { display: block; font-size: calc(12px * var(--ui-text-scale)); font-weight: 600; margin-bottom: var(--space-tight); }
+  .field input { width: 100%; min-width: 0; min-height: 34px; padding: var(--space-1) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--ui-radius-control); background: var(--surface); font-size: calc(13px * var(--ui-text-scale)); }
   .field input:focus { border-color: var(--text); }
   .field input[aria-invalid="true"] { border-color: var(--danger); }
   .field input[type="url"] { font-family: var(--font-code); font-size: calc(12px * var(--ui-text-scale)); }
-  .field-hint { margin-top: 5px; font-size: calc(11.5px * var(--ui-text-scale)); line-height: 1.6; color: var(--text-muted); }
-  .field-error { margin-top: 5px; font-size: calc(12px * var(--ui-text-scale)); line-height: 1.6; color: var(--danger); }
-  .optional-label { margin-left: 8px; color: var(--text-muted); font-size: calc(11px * var(--ui-text-scale)); font-weight: 400; }
+  .field-hint { margin-top: var(--space-tight); font-size: calc(11.5px * var(--ui-text-scale)); line-height: 1.6; color: var(--text-muted); }
+  .field-error { margin-top: var(--space-tight); font-size: calc(12px * var(--ui-text-scale)); line-height: 1.6; color: var(--danger); }
+  .optional-label { margin-left: var(--space-related); color: var(--text-muted); font-size: calc(11px * var(--ui-text-scale)); font-weight: 400; }
   .secret-input { position: relative; }
-  .secret-input input { padding-right: 40px; }
-  .secret-input > button { position: absolute; right: 3px; top: 2px; }
+  .secret-input input { padding-right: var(--space-10); }
+  .secret-input > button { position: absolute; right: var(--space-1); top: 50%; translate: 0 -50%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
