@@ -10,6 +10,9 @@ import { Icon } from './Icon'
 import { SessionWorkspace } from './SessionWorkspace'
 import { SessionsPage } from './SessionsPage'
 import { Sidebar } from './Sidebar'
+import { AutomationsPage } from './AutomationsPage'
+import { AutomationDetailPage } from './AutomationDetailPage'
+import type { Automation } from '../automations'
 import { ToolbarClock } from './ToolbarClock'
 import { backendSocket, type ConnectionState } from '../api/websocket'
 import { Toast } from './Toast'
@@ -22,6 +25,8 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   connectionState: ConnectionState
 }) {
   const { t } = useTranslation()
+  // TODO: Load GET /v1/tasks and use task history for run counts, last status and unread badges.
+  const [tasks, setTasks] = useState<Automation[]>([])
   const [toast, setToast] = useState<string | null>(null)
   const dismissToast = useCallback(() => setToast(null), [])
   const connected = connectionState === 'connected'
@@ -33,9 +38,9 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     sessionState, connected, providers, defaultModel, setToast,
   )
   const {
-    view, sidebarOpen, setSidebarOpen, sidebarButtonRef, shortcut, settingsOpen, settingsSection,
+    view, selectedAutomationId, sidebarOpen, setSidebarOpen, sidebarButtonRef, shortcut, settingsOpen, settingsSection,
     query, setQuery, searchRef, composerRef, mainRef, newSession, openSession, showSessions,
-    openSettings, returnToApp,
+    showAutomations, openSettings, returnToApp,
   } = useWorkspaceNavigation(sessionState, event => {
     if (workspace.activeRun && workspace.activeRun.phase !== 'interrupted') {
       event.preventDefault()
@@ -58,11 +63,23 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     setToast(t('providers.serviceError'))
   }, [providerError, t])
 
+  const selectedAutomation = tasks.find(task => task.id === selectedAutomationId)
+  function updateAutomation(updated: Automation) {
+    setTasks(previous => previous.map(task => task.id === updated.id ? updated : task))
+  }
+  function deleteAutomation(taskId: string) {
+    // TODO: DELETE /v1/tasks/{task_id}.
+    setTasks(previous => previous.filter(task => task.id !== taskId))
+    showAutomations()
+  }
+
   return <>
   <div hidden={settingsOpen} className={`app-shell ${sidebarOpen ? 'sidebar-is-open' : ''}`}>
     <a className="skip-link" href="#workspace">{t('layout.skipToContent')}</a>
     {sidebarOpen && <button className="sidebar-backdrop" type="button" tabIndex={-1} aria-label={t('layout.collapseSidebar')} onClick={() => { setSidebarOpen(false); sidebarButtonRef.current?.focus() }} />}
-    <Sidebar sessions={visibleSessions} activeSession={activeSession} view={view} sidebarOpen={sidebarOpen} shortcut={shortcut} onNewSession={newSession} onSearch={() => showSessions(true)} onShowSessions={() => showSessions()} onOpenSession={openSession} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} onOpenSettings={() => openSettings()} />
+    <Sidebar sessions={visibleSessions} activeSession={activeSession} view={view} sidebarOpen={sidebarOpen} shortcut={shortcut}
+      tasks={tasks} onShowAutomations={showAutomations}
+      onNewSession={newSession} onSearch={() => showSessions(true)} onShowSessions={() => showSessions()} onOpenSession={openSession} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} onOpenSettings={() => openSettings()} />
     <div className="shell-main">
       <header className="topbar">
         <div className="topbar-leading">
@@ -74,7 +91,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
         </div>
       </header>
       <main id="workspace" ref={mainRef} className="workspace-main" tabIndex={-1} aria-label={t('layout.workspace')}>
-        {view === 'workspace' ? <SessionWorkspace
+        {view === 'workspace' && <SessionWorkspace
           key={activeSession.id}
           session={activeSession}
           {...workspace}
@@ -83,7 +100,14 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           onUpdate={updateSession}
           onSettings={() => openSettings('models')}
           composerRef={composerRef}
-        /> : <SessionsPage onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} sessions={visibleSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
+        />}
+        {view === 'automations' && <AutomationsPage tasks={tasks} onCreate={task => setTasks(previous => [task, ...previous])}
+          onOpen={showAutomations} onDelete={deleteAutomation} />}
+        {view === 'automation-detail' && selectedAutomation && <AutomationDetailPage task={selectedAutomation}
+          onUpdate={updateAutomation} onDelete={deleteAutomation} />}
+        {view === 'automation-detail' && !selectedAutomation && <AutomationsPage tasks={tasks}
+          onCreate={task => setTasks(previous => [task, ...previous])} onOpen={showAutomations} onDelete={deleteAutomation} />}
+        {view === 'sessions' && <SessionsPage onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} sessions={visibleSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
       </main>
       <footer className="statusbar">
         <span>{t('layout.version')}</span>

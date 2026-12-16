@@ -1,7 +1,16 @@
 import { createDrafts } from '../src/hooks/drafts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSession, isEmptySession, listedSessions, nextSessionTitle, sessionSearchText } from '../src/types.ts'
+import { createSession, isEmptySession, listedSessions, nextSessionTitle, recentSessions, sessionSearchText } from '../src/types.ts'
+
+test('recent sessions exclude task runs before limiting the list and keep drafts', () => {
+  const task = { ...createSession(), remote: { taskId: 'task-1' } }
+  const drafts = Array.from({ length: 21 }, () => ({ ...createSession(), draft: 'draft' }))
+  const all = listedSessions([task, ...drafts])
+  assert.ok(all.includes(task))
+  assert.deepEqual(recentSessions([task, ...drafts]), drafts.slice(0, 20))
+  assert.deepEqual(recentSessions([task]), [])
+})
 
 test('a new session is empty and therefore not listed', () => {
   const session = createSession()

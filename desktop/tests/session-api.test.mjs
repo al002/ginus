@@ -6,7 +6,7 @@ import { persistSession, listSessions, getSession, renameSession, deleteSession 
 test('session metadata requests preserve draft fields and never create a session', async t => {
   globalThis.window = { __GINUS_API_TOKEN__: 'test' }
   t.after(() => { delete globalThis.window })
-  const row = { agent_type: 'plan', session_id: 'abc', title: 'First', provider_id: 'provider', model: 'model', created_at: '2026-01-01T00:00:00Z' }
+  const row = { agent_type: 'plan', session_id: 'abc', task_id: 'task-1', title: 'First', provider_id: 'provider', model: 'model', created_at: '2026-01-01T00:00:00Z' }
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls.push([init.method, url.pathname + url.search, init.body])
@@ -17,10 +17,12 @@ test('session metadata requests preserve draft fields and never create a session
   const [session] = await listSessions()
   assert.equal(session.mode, 'plan')
   assert.equal(session.remote.model, 'model')
+  assert.equal(session.remote.taskId, 'task-1')
   assert.equal(session.createdAt, Date.parse(row.created_at))
   const opened = { ...session, draft: 'draft', ...await getSession(session.id) }
   const updated = { ...opened, ...await renameSession(session.id, 'Second') }
   assert.equal(updated.draft, 'draft')
+  assert.equal(updated.remote.taskId, 'task-1')
   assert.equal(updated.title, 'Second')
   await deleteSession(session.id)
   assert.deepEqual(calls, [
@@ -37,10 +39,10 @@ test('session.create restores the same metadata as the session list', async t =>
   t.mock.method(backendSocket, 'request', async (command, body) => {
     assert.equal(command, 'session.create')
     assert.deepEqual(body, payload)
-    return { session: { ...body, created_at: timestamp, updated_at: timestamp } }
+    return { session: { ...body, task_id: null, created_at: timestamp, updated_at: timestamp } }
   })
   assert.deepEqual(await persistSession(payload), {
     id: 'abc', title: 'Question', mode: 'ask', createdAt: Date.parse(timestamp),
-    remote: { providerId: 'provider', model: 'model', updatedAt: timestamp },
+    remote: { providerId: 'provider', model: 'model', updatedAt: timestamp, taskId: null },
   })
 })

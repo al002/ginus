@@ -8,6 +8,7 @@ export function useWorkspaceNavigation(
   onEscape: (event: KeyboardEvent) => void,
 ) {
   const [view, setView] = useState<WorkspaceView>('workspace')
+  const [selectedAutomationId, setSelectedAutomationId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
@@ -61,6 +62,22 @@ export function useWorkspaceNavigation(
     requestAnimationFrame(() => focusSearch ? searchRef.current?.focus() : mainRef.current?.focus())
   }
 
+  function showAutomations(taskId?: string) {
+    snapshotDraft()
+    setSelectedAutomationId(taskId ?? null)
+    setView(taskId ? 'automation-detail' : 'automations')
+    closeMobileSidebar()
+    requestAnimationFrame(() => {
+      const task = taskId && document.getElementById(`automation-${taskId}`)
+      if (task) {
+        task.focus()
+        task.scrollIntoView({ block: 'nearest' })
+      } else {
+        mainRef.current?.focus()
+      }
+    })
+  }
+
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (document.querySelector('dialog[open], :popover-open')) return
     if (event.defaultPrevented || event.isComposing || settingsOpen) return
@@ -85,8 +102,8 @@ export function useWorkspaceNavigation(
   }, [])
 
   return {
-    view, sidebarOpen, setSidebarOpen, sidebarButtonRef, shortcut, settingsOpen, settingsSection,
+    view, selectedAutomationId, sidebarOpen, setSidebarOpen, sidebarButtonRef, shortcut, settingsOpen, settingsSection,
     query, setQuery, searchRef, composerRef, mainRef, newSession, openSession, showSessions,
-    openSettings, returnToApp,
+    showAutomations, openSettings, returnToApp,
   }
 }

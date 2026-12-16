@@ -5,6 +5,7 @@ import type { Session } from '../types.ts'
 type SessionResponse = {
   agent_type: Session["mode"]
   session_id: string
+  task_id: string | null
   title: string
   created_at: string
   updated_at: string
@@ -18,7 +19,7 @@ function metadata(value: SessionResponse) {
     mode: value.agent_type,
     title: value.title,
     createdAt: Date.parse(value.created_at),
-    remote: { providerId: value.provider_id, model: value.model, updatedAt: value.updated_at },
+    remote: { providerId: value.provider_id, model: value.model, updatedAt: value.updated_at, taskId: value.task_id },
   }
 }
 

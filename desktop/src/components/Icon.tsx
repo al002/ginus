@@ -2,6 +2,10 @@ import type { CSSProperties } from 'react'
 
 const paths = {
   plus: <path d="M12 5v14M5 12h14" />,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 6.5V12l3.5 2" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-9v.5" /></>,
+  trash: <><path d="M4 7h16m-10 4v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" /></>,
+  play: <path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none" />,
   compose: <><path d="m14 5 5 5M4 20l5-1L21 7a2.1 2.1 0 0 0-5-5L4 14z" /><path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>,
   sessions: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m8 9 1 1 2-2m-3 7 1 1 2-2m3-5h3m-3 6h3" /></>,

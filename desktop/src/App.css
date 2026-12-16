@@ -200,6 +200,61 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .sessions-empty p { margin-top: var(--space-related); font-size: calc(13px * var(--ui-text-scale)); line-height: 1.7; }
 .sessions-empty .button-secondary { margin-top: var(--space-5); }
 
+/* Automations */
+.rail-tasks { margin-bottom: var(--space-group); }
+.rail-task-details { display: grid; min-width: 0; }
+.rail-tasks .rail-count { min-width: 18px; padding-inline: var(--space-1); border-radius: 9px; background: var(--border); color: var(--text); text-align: center; }
+.automations-view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-5) var(--page-gutter) var(--space-8); }
+.automations-content { display: flex; flex-direction: column; gap: var(--space-group); max-width: 840px; margin: auto; }
+.automations-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); }
+.automations-head > div { flex: 1 1 140px; }
+.automations-head h1 { font-size: calc(21px * var(--ui-text-scale)); letter-spacing: -.02em; }
+.automations-head p { color: var(--text-secondary); }
+.automations-head button, .automation-actions button { min-height: 32px; }
+.automation-note, .automation-task p { display: flex; align-items: baseline; gap: var(--space-tight); color: var(--text-muted); font-size: calc(12px * var(--ui-text-scale)); }
+.automation-note svg, .automation-task svg { align-self: flex-start; margin-top: .18em; }
+.automation-empty { padding-block: var(--space-8); text-align: center; color: var(--text-muted); }
+.automation-list, .automation-form { display: grid; gap: var(--space-stack); }
+.automation-task, .automation-form { border: 1px solid var(--border); border-radius: var(--ui-radius-panel); background: var(--surface); }
+.automation-task { position: relative; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.automation-task:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.automation-task-open { display: grid; width: 100%; min-width: 0; gap: var(--space-tight); padding: var(--space-4) 48px var(--space-4) var(--space-4); border: 0; border-radius: inherit; background: transparent; color: var(--text); text-align: left; }
+.automation-task-open:hover { background: var(--hover); }
+.automation-task-title { overflow: hidden; color: var(--text); font-size: calc(14px * var(--ui-text-scale)); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.automation-task-summary { display: flex; align-items: flex-start; gap: var(--space-tight); min-width: 0; color: var(--text-muted); font-size: calc(11.5px * var(--ui-text-scale)); }
+.automation-task-summary span { min-width: 0; }
+.automation-delete { position: absolute; top: var(--space-2); right: var(--space-2); width: 28px; height: 28px; padding: 0; color: var(--danger); opacity: 0; text-decoration: none; }
+.automation-task:is(:hover, :focus-within) .automation-delete, .automation-delete:focus-visible { opacity: 1; }
+@media (hover: none) { .automation-delete { opacity: 1; } }
+.automation-form { padding: var(--space-4); }
+.automation-form h2 { font-size: calc(12px * var(--ui-text-scale)); font-weight: 500; color: var(--text-secondary); }
+.automation-fields, .automation-actions { display: flex; flex-wrap: wrap; gap: var(--space-group); }
+.automation-fields > * { display: grid; gap: var(--space-tight); color: var(--text-secondary); font-size: calc(12px * var(--ui-text-scale)); }
+.automation-fields .dropdown-trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-related); min-width: 80px; min-height: 34px; padding: var(--space-1) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--ui-radius-control); background: var(--surface); color: var(--text); font-size: 1rem; }
+.automation-form .settings-input { color: var(--text); font-variant-numeric: tabular-nums; }
+.automation-form .form-textarea { min-height: 64px; resize: vertical; }
+.automation-form .button-primary:disabled { background: var(--surface-muted); border-color: var(--border); color: var(--text-muted); }
+.automation-detail { gap: var(--space-section); }
+.automation-detail-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); }
+.automation-detail-head h1 { min-width: 0; overflow-wrap: anywhere; font-size: calc(21px * var(--ui-text-scale)); letter-spacing: -.02em; }
+.automation-detail-actions { display: flex; flex-wrap: wrap; gap: var(--space-related); }
+.automation-detail-actions .button-primary { background: #3e63eb; border-color: #3e63eb; color: #fff; }
+.automation-detail-actions .button-primary:hover { background: #3457d3; border-color: #3457d3; }
+.automation-detail-delete { color: var(--danger); }
+.automation-detail-schedule { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-tight); color: var(--text-muted); font-size: calc(12px * var(--ui-text-scale)); font-variant-numeric: tabular-nums; }
+.automation-enabled-state { color: var(--text-secondary); }
+.automation-schedule-divider { padding-inline: var(--space-1); }
+.automation-detail-section { display: grid; gap: var(--space-stack); }
+.automation-detail-section h2 { color: var(--text-muted); font-size: calc(11px * var(--ui-text-scale)); font-weight: 500; }
+.automation-prompt, .automation-run { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--ui-radius-panel); background: var(--surface); }
+.automation-prompt { overflow-wrap: anywhere; white-space: pre-wrap; }
+.automation-history-hint { color: var(--text-muted); }
+.automation-run-list { display: grid; gap: var(--space-stack); }
+.automation-run { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.automation-run p { margin-top: var(--space-related); overflow-wrap: anywhere; }
+.automation-open-run { flex-shrink: 0; color: #3e63eb; text-decoration: none; }
+.automation-history-empty { padding-block: var(--space-2); color: var(--text-muted); }
+
 /* Settings — the same schedule discipline */
 .settings-shell { display: flex; height: 100dvh; overflow: hidden; background: var(--bg); }
 .settings-rail { display: flex; flex-direction: column; width: 248px; flex-shrink: 0; padding: var(--space-3) var(--space-3) var(--space-4); border-right: 1px solid var(--border); background: var(--bg); }

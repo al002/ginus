@@ -6,7 +6,7 @@ export type Attachment = { id: string; name: string; size: number }
 export type ExecutionState = 'idle' | 'creating'
 
 export type Session = {
-  remote?: { providerId: string; model: string; updatedAt: string }
+  remote?: { providerId: string; model: string; updatedAt: string; taskId: string | null }
   id: string
   title: string
   draft: string
@@ -32,6 +32,10 @@ export function listedSessions(sessions: Session[]) {
     .map(session => ({ session, time: Date.parse(session.remote?.updatedAt ?? '') || session.createdAt }))
     .sort((a, b) => b.time - a.time)
     .map(item => item.session)
+}
+
+export function recentSessions(listed: Session[]) {
+  return listed.filter(session => !session.remote?.taskId).slice(0, 20)
 }
 
 export const MAX_SESSION_TITLE_LENGTH = 200
