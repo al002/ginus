@@ -12,7 +12,7 @@ import { SessionsPage } from './SessionsPage'
 import { Sidebar } from './Sidebar'
 import { AutomationsPage } from './AutomationsPage'
 import { AutomationDetailPage } from './AutomationDetailPage'
-import type { Automation } from '../automations'
+import { useTasks } from '../hooks/useTasks'
 import { ToolbarClock } from './ToolbarClock'
 import { backendSocket, type ConnectionState } from '../api/websocket'
 import { Toast } from './Toast'
@@ -25,8 +25,6 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   connectionState: ConnectionState
 }) {
   const { t } = useTranslation()
-  // TODO: Load GET /v1/tasks and use task history for run counts, last status and unread badges.
-  const [tasks, setTasks] = useState<Automation[]>([])
   const [toast, setToast] = useState<string | null>(null)
   const dismissToast = useCallback(() => setToast(null), [])
   const connected = connectionState === 'connected'
@@ -37,6 +35,7 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
   const { onRenameSession, onDeleteSession, ...workspace } = useSessionCommands(
     sessionState, connected, providers, defaultModel, setToast,
   )
+
   const {
     view, selectedAutomationId, sidebarOpen, setSidebarOpen, sidebarButtonRef, shortcut, settingsOpen, settingsSection,
     query, setQuery, searchRef, composerRef, mainRef, newSession, openSession, showSessions,
@@ -63,14 +62,15 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
     setToast(t('providers.serviceError'))
   }, [providerError, t])
 
+  const taskPage = view === 'automations' ? 'list' : view === 'automation-detail' ? selectedAutomationId : null
+  const { tasks, loading, create, update, setEnabled, remove } = useTasks(connected, taskPage, key => setToast(t(key)))
   const selectedAutomation = tasks.find(task => task.id === selectedAutomationId)
-  function updateAutomation(updated: Automation) {
-    setTasks(previous => previous.map(task => task.id === updated.id ? updated : task))
-  }
-  function deleteAutomation(taskId: string) {
-    // TODO: DELETE /v1/tasks/{task_id}.
-    setTasks(previous => previous.filter(task => task.id !== taskId))
-    showAutomations()
+
+  async function deleteAutomation(taskId: string) {
+    if (await remove(taskId)) {
+      sessionState.detachTask(taskId)
+      if (view === 'automation-detail') showAutomations()
+    }
   }
 
   return <>
@@ -111,12 +111,12 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           onSettings={() => openSettings('models')}
           composerRef={composerRef}
         />}
-        {view === 'automations' && <AutomationsPage tasks={tasks} onCreate={task => setTasks(previous => [task, ...previous])}
-          onOpen={showAutomations} onDelete={deleteAutomation} />}
-        {view === 'automation-detail' && selectedAutomation && <AutomationDetailPage task={selectedAutomation}
-          onUpdate={updateAutomation} onDelete={deleteAutomation} />}
-        {view === 'automation-detail' && !selectedAutomation && <AutomationsPage tasks={tasks}
-          onCreate={task => setTasks(previous => [task, ...previous])} onOpen={showAutomations} onDelete={deleteAutomation} />}
+        {(view === 'automations' || (view === 'automation-detail' && !selectedAutomation)) &&
+          <AutomationsPage tasks={tasks} providers={providers} defaultModel={defaultModel} loading={loading}
+            onCreate={create} onOpen={showAutomations} onDelete={deleteAutomation} />}
+        {view === 'automation-detail' && selectedAutomation &&
+          <AutomationDetailPage key={selectedAutomation.id} task={selectedAutomation} providers={providers} defaultModel={defaultModel}
+            onUpdate={update} onSetEnabled={setEnabled} onDelete={deleteAutomation} onOpenRun={openSession} />}
         {view === 'sessions' && <SessionsPage onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} sessions={visibleSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
       </main>
     </div>

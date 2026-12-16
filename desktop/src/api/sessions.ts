@@ -2,7 +2,7 @@ import { httpApi } from './http.ts'
 import { backendSocket } from './websocket.ts'
 import type { Session } from '../types.ts'
 
-type SessionResponse = {
+export type SessionResponse = {
   agent_type: Session["mode"]
   session_id: string
   task_id: string | null
@@ -30,11 +30,13 @@ export async function persistSession(payload: Pick<SessionResponse, 'session_id'
 
 const path = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`
 
+export function sessionFromResponse(row: SessionResponse): Session {
+  return { ...metadata(row), draft: '', attachments: [], executionState: 'idle' }
+}
+
 export async function listSessions(signal?: AbortSignal): Promise<Session[]> {
   const rows = await httpApi.get<SessionResponse[]>('/v1/sessions?deletion_state=active', { signal })
-  return rows.map(row => ({
-    ...metadata(row), draft: '', attachments: [], executionState: 'idle',
-  }))
+  return rows.map(sessionFromResponse)
 }
 
 export async function getSession(id: string, signal?: AbortSignal) {

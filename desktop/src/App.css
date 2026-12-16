@@ -217,7 +217,7 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 /* Automations */
 .rail-tasks { margin-bottom: var(--space-group); }
 .rail-task-details { display: grid; min-width: 0; }
-.rail-tasks .rail-count { min-width: 18px; padding-inline: var(--space-1); border-radius: 9px; background: var(--border); color: var(--text); text-align: center; }
+.rail-task-details .schedule-time { overflow: hidden; text-overflow: ellipsis; }
 .automations-view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-10) var(--page-gutter) var(--space-8); }
 .automations-content { display: flex; flex-direction: column; gap: var(--space-group); max-width: var(--page-width); margin: auto; }
 .automations-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-stack); }
@@ -243,7 +243,8 @@ button.composer-chip:hover { color: var(--text); background: var(--hover); }
 .automation-form { padding: var(--space-4); }
 .automation-form h2 { font-size: var(--type-caption); font-weight: 500; color: var(--text-secondary); }
 .automation-fields, .automation-actions { display: flex; flex-wrap: wrap; gap: var(--space-group); }
-.automation-fields > * { display: grid; gap: var(--space-tight); color: var(--text-secondary); font-size: var(--type-caption); }
+.automation-fields > * { display: grid; min-width: 0; max-width: 100%; gap: var(--space-tight); color: var(--text-secondary); font-size: var(--type-caption); }
+.automation-fields .dropdown-value { white-space: nowrap; }
 .automation-fields .dropdown-trigger { display: flex; align-items: center; justify-content: space-between; gap: var(--space-related); min-width: 80px; min-height: 34px; padding: var(--space-1) var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--ui-radius-control); background: var(--surface); color: var(--text); font-size: 1rem; }
 .automation-form .settings-input { color: var(--text); font-variant-numeric: tabular-nums; }
 .automation-form .form-textarea { min-height: 64px; resize: vertical; }

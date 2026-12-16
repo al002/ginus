@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { WorkspaceView } from '../components/Sidebar'
 import type { SettingsSection } from '../components/SettingsPage'
 import type { useSessions } from './useSessions'
+import type { Session } from '../types'
 
 export function useWorkspaceNavigation(
   { newSession: startNewSession, openSession: selectSession, snapshotDraft }: ReturnType<typeof useSessions>,
@@ -47,8 +48,8 @@ export function useWorkspaceNavigation(
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
-  function openSession(id: string) {
-    selectSession(id)
+  function openSession(selection: string | Session) {
+    selectSession(selection)
     setView('workspace')
     closeMobileSidebar()
     requestAnimationFrame(() => mainRef.current?.focus())

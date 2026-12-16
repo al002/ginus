@@ -48,11 +48,17 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
     setActiveId(session.id)
   }
 
-  function openSession(id: string) {
+  function openSession(selection: string | Session) {
     detailRequest.current?.abort()
     snapshotDraft()
+    const id = typeof selection === 'string' ? selection : selection.id
     setActiveId(id)
     const target = sessions.find(item => item.id === id)
+    if (!target && typeof selection !== 'string') {
+      // Scheduled runs may have started since the session list was loaded.
+      setSessions(items => items.some(item => item.id === id) ? items : [selection, ...items])
+      return
+    }
     if (!target?.remote) return
     const controller = new AbortController()
     detailRequest.current = controller
@@ -81,5 +87,11 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
     setActiveId(current => current === session.id ? null : current)
   }
 
-  return { drafts, snapshotDraft, sessions, activeSession, updateSession, newSession, openSession, renameSession: rename, deleteSession: remove }
+  function detachTask(taskId: string) {
+    setSessions(items => items.map(item => item.remote?.taskId === taskId
+      ? { ...item, remote: { ...item.remote, taskId: null } }
+      : item))
+  }
+
+  return { drafts, detachTask, snapshotDraft, sessions, activeSession, updateSession, newSession, openSession, renameSession: rename, deleteSession: remove }
 }

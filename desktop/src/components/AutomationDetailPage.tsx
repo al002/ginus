@@ -1,51 +1,92 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Automation } from '../automations'
-import { AutomationForm, AutomationSchedule } from './AutomationsPage'
+import type { Automation, AutomationConfig, AutomationRun } from '../automations'
+import type { Session } from '../types'
+import type { Provider } from '../providers/types'
+import { listTaskSessionPage } from '../api/tasks'
+import { AutomationForm, AutomationSchedule, DeleteAutomationButton } from './AutomationsPage'
 import { FormButton, FormSwitch } from './FormControls'
 import { Icon } from './Icon'
 
-export function AutomationDetailPage({ task, onUpdate, onDelete }: {
+export function AutomationDetailPage({ task, providers, defaultModel, onUpdate, onSetEnabled, onDelete, onOpenRun }: {
+  providers: Provider[]
+  defaultModel: string | null
   task: Automation
-  onUpdate: (task: Automation) => void
-  onDelete: (taskId: string) => void
+  onUpdate: (taskId: string, config: AutomationConfig) => Promise<boolean>
+  onSetEnabled: (taskId: string, enabled: boolean) => Promise<boolean>
+  onDelete: (taskId: string) => Promise<void>
+  onOpenRun: (session: Session) => void
 }) {
   const { t, i18n } = useTranslation()
   const [editing, setEditing] = useState(false)
+  const [changingEnabled, setChangingEnabled] = useState(false)
+  const [history, setHistory] = useState<AutomationRun[]>([])
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null)
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false)
+  const [historyError, setHistoryError] = useState(false)
   const date = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: task.timezone,
   })
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listTaskSessionPage(task.id, undefined, controller.signal).then(page => {
+      if (controller.signal.aborted) return
+      setHistoryError(false)
+      setHistory(page.items)
+      setHistoryCursor(page.nextCursor)
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistoryError(true)
+    }).finally(() => {
+      if (!controller.signal.aborted) setHistoryLoading(false)
+    })
+    return () => controller.abort()
+  }, [task.id])
+
+  async function loadMoreHistory() {
+    if (!historyCursor || historyLoadingMore) return
+    setHistoryLoadingMore(true)
+    setHistoryError(false)
+    try {
+      const page = await listTaskSessionPage(task.id, historyCursor)
+      setHistory(previous => [...previous, ...page.items])
+      setHistoryCursor(page.nextCursor)
+    } catch {
+      setHistoryError(true)
+    } finally {
+      setHistoryLoadingMore(false)
+    }
+  }
 
   return <section className="automations-view">
     <div className="automations-content automation-detail">
       <header className="automation-detail-head">
         <h1>{task.name}</h1>
         <div className="automation-detail-actions">
-          <FormButton variant="primary" disabled title={t('automations.preview')}>
+          <FormButton variant="primary" disabled title={t('automations.manualRunUnavailable')}>
             <Icon name="play" size={14} />{t('automations.runNow')}
           </FormButton>
-          <FormButton onClick={() => setEditing(value => !value)} aria-expanded={editing}>{t(editing ? 'sessions.cancel' : 'automations.edit')}</FormButton>
-          <FormButton variant="text" className="automation-detail-delete" onClick={() => onDelete(task.id)}>
-            <Icon name="trash" size={14} />{t('automations.delete')}
-          </FormButton>
+          <FormButton disabled={changingEnabled || editing} onClick={() => setEditing(true)} aria-expanded={editing}>{t('automations.edit')}</FormButton>
+          <DeleteAutomationButton task={task} onDelete={onDelete} disabled={changingEnabled || editing} />
         </div>
       </header>
 
-      <p className="automation-note"><Icon name="info" size={14} />{t('automations.preview')}</p>
+      <p className="automation-note"><Icon name="info" size={14} />{t('automations.catchUp')}</p>
       <div className="automation-detail-schedule">
         <FormSwitch checked={task.enabled} label={t(task.enabled ? 'automations.disable' : 'automations.enable')}
-          onChange={enabled => {
-            // TODO: PATCH /v1/tasks/{task_id}/enabled.
-            onUpdate({ ...task, enabled })
+          disabled={changingEnabled || editing} onChange={async enabled => {
+            setChangingEnabled(true)
+            try { await onSetEnabled(task.id, enabled) } finally { setChangingEnabled(false) }
           }} />
         <span className="automation-enabled-state">{t(task.enabled ? 'automations.enabled' : 'automations.paused')}</span>
-        <span>{t('automations.next', { date: task.enabled ? date.format(task.nextRunAt) : t('automations.notScheduled') })}</span>
+        <span>{t('automations.next', { date: task.enabled && task.nextRunAt ? date.format(task.nextRunAt) : t('automations.notScheduled') })}</span>
         <span className="automation-schedule-divider" aria-hidden="true">·</span>
         <span><AutomationSchedule task={task} /></span>
       </div>
 
-      {editing && <AutomationForm initialTask={task} onCancel={() => setEditing(false)}
-        onSave={updated => { onUpdate(updated); setEditing(false) }} />}
+      {editing && <AutomationForm initialTask={task} providers={providers} defaultModel={defaultModel} onClose={() => setEditing(false)}
+        onSave={updated => onUpdate(task.id, updated)} />}
 
       <section className="automation-detail-section" aria-labelledby="automation-instructions">
         <h2 id="automation-instructions">{t('automations.instructions')}</h2>
@@ -55,18 +96,21 @@ export function AutomationDetailPage({ task, onUpdate, onDelete }: {
       <section className="automation-detail-section" aria-labelledby="automation-history">
         <h2 id="automation-history">{t('automations.history')}</h2>
         <p className="automation-history-hint">{t('automations.historyHint')}</p>
-        {task.history?.length ? <ul className="automation-run-list">
-          {task.history.map(run => <li className="automation-run" key={run.id}>
+        {historyLoading && <p role="status">{t('automations.historyLoading')}</p>}
+        {!historyLoading && !historyError && !history.length && <p className="automation-history-empty">{t('automations.noRuns')}</p>}
+        {history.length > 0 && <ul className="automation-run-list">
+          {history.map(({ session, status }) => <li className="automation-run" key={session.id}>
             <div>
-              <span>{date.format(run.startedAt)} · {t(`automations.runStatus.${run.status}`, { defaultValue: run.status })} · {t(`automations.runSource.${run.source}`)}</span>
-              {run.preview && <p>{run.preview}</p>}
+              <span>{date.format(session.createdAt)} · {t(`automations.runStatus.${status}`, { defaultValue: status })}</span>
+              {session.title && <p>{session.title}</p>}
             </div>
-            <FormButton variant="text" className="automation-open-run" onClick={() => {
-              // TODO: Open the run's session using run.sessionId.
-            }}>{t('automations.openRun')} <Icon name="chevron" size={14} /></FormButton>
+            <FormButton variant="text" className="automation-open-run" onClick={() => onOpenRun(session)}>{t('automations.openRun')} <Icon name="chevron" size={14} /></FormButton>
           </li>)}
-        </ul> : <p className="automation-history-empty">{t('automations.noRuns')}</p>}
-        {/* TODO: Load run history from GET /v1/tasks/{task_id}/sessions. */}
+        </ul>}
+        {historyError && <p className="automation-history-empty">{t('automations.historyError')}</p>}
+        {historyCursor && <FormButton onClick={loadMoreHistory} disabled={historyLoadingMore}>
+          {t(historyLoadingMore ? 'automations.historyLoading' : 'automations.loadMoreHistory')}
+        </FormButton>}
       </section>
     </div>
   </section>

@@ -11,11 +11,12 @@ export const FormButton = forwardRef<HTMLButtonElement, ComponentProps<'button'>
   return <button ref={ref} type={type} className={`${variantClass} ${className}`.trim()} {...props} />
 })
 
-export function FormSwitch({ checked, onChange, label }: {
+export function FormSwitch({ checked, onChange, label, disabled }: {
   checked: boolean
   onChange: (checked: boolean) => void
   label: string
+  disabled?: boolean
 }) {
   return <input className="switch-input" type="checkbox" role="switch" aria-label={label} checked={checked}
-    onChange={event => onChange(event.target.checked)} />
+    disabled={disabled} onChange={event => onChange(event.target.checked)} />
 }

@@ -49,7 +49,6 @@ export function Sidebar({ sessions, tasks, activeSession, view, sidebarOpen, sho
                 <span className="schedule-title">{task.name}</span>
                 <span className="schedule-time"><AutomationSchedule task={task} /></span>
               </span>
-              {!!task.unreadCount && <span className="rail-count">{task.unreadCount}</span>}
             </button>
           </li>)}
         </ul>
