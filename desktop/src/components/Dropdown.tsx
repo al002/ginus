@@ -132,9 +132,9 @@ export function Dropdown<Value extends string>({ label, value, options, onChange
         if (panel.current?.matches(':popover-open')) panel.current.hidePopover()
         else show(Math.max(0, selectedIndex))
       }}>
-      {selected?.icon && <Icon name={selected.icon} size={13} />}
+      {selected?.icon && <Icon name={selected.icon} size={15} />}
       <span className="dropdown-value" title={selected?.label}>{selected?.label ?? label}</span>
-      <Icon name="selectArrows" size={11} />
+      <Icon name="down" size={13} />
     </button>
     <div ref={panel} id={id} className="dropdown-panel" popover="auto" role="listbox" aria-label={label}
       onToggle={event => setOpen(event.newState === 'open')}>

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { formatScheduleTime, recentSessions, type Session } from '../types'
 import type { Automation } from '../automations'
 import { AutomationSchedule } from './AutomationsPage'
-import { BrandMark, Icon } from './Icon'
+import { Icon } from './Icon'
+import { WorkspaceBrand, NavigationItem } from './WorkspaceControls'
 
 export type WorkspaceView = 'workspace' | 'sessions' | 'automations' | 'automation-detail'
 
@@ -26,12 +27,17 @@ export function Sidebar({ sessions, tasks, activeSession, view, sidebarOpen, sho
   const yesterday = t('sessions.yesterday')
   const recent = recentSessions(sessions)
   return <aside id="app-sidebar" className="rail" inert={!sidebarOpen} aria-label={t('layout.navigation')}>
-    <header className="rail-brand"><BrandMark size={24} /><strong>Ginus</strong><span className="rail-edition">{t('layout.desktop')}</span></header>
+    <WorkspaceBrand />
     <nav className="rail-nav" aria-label={t('layout.navigation')}>
-      <button type="button" className={`rail-row rail-row-primary ${view === 'workspace' && !activeSession.remote && !sessions.some(item => item.id === activeSession.id) ? 'is-current' : ''}`} onClick={onNewSession}><Icon name="plus" size={15} /><span>{t('layout.newSession')}</span></button>
-      <button type="button" className="rail-row" onClick={onSearch}><Icon name="search" size={15} /><span>{t('layout.search')}</span><kbd>{shortcut}K</kbd></button>
-      <button type="button" className={`rail-row ${view === 'automations' || view === 'automation-detail' ? 'is-current' : ''}`} aria-current={view === 'automations' || view === 'automation-detail' ? 'page' : undefined} onClick={() => onShowAutomations()}><Icon name="clock" size={15} /><span>{t('automations.title')}</span></button>
-      <button type="button" className={`rail-row ${view === 'sessions' ? 'is-current' : ''}`} aria-current={view === 'sessions' ? 'page' : undefined} onClick={onShowSessions}><Icon name="sessions" size={15} /><span>{t('layout.allSessions')}</span>{sessions.length > 0 && <span className="rail-count">{sessions.length}</span>}</button>
+      <NavigationItem icon="compose" label={t('layout.newSession')} onClick={onNewSession}
+        current={view === 'workspace' && !activeSession.remote && !sessions.some(item => item.id === activeSession.id)}>
+        <kbd>{shortcut}N</kbd>
+      </NavigationItem>
+      <NavigationItem icon="search" label={t('layout.search')} onClick={onSearch}><kbd>{shortcut}K</kbd></NavigationItem>
+      <NavigationItem icon="history" label={t('layout.allSessions')} current={view === 'sessions'} onClick={onShowSessions}>
+        {sessions.length > 0 && <span className="rail-count">{sessions.length}</span>}
+      </NavigationItem>
+      <NavigationItem icon="clock" label={t('automations.title')} current={view.startsWith('automation')} onClick={() => onShowAutomations()} />
     </nav>
     <div className="rail-section">
       {tasks.length > 0 && <section className="rail-tasks">
@@ -51,14 +57,17 @@ export function Sidebar({ sessions, tasks, activeSession, view, sidebarOpen, sho
       <h2 id="recent-heading" className="rail-label">{t('layout.recent')}</h2>
       {recent.length ? <ul className="schedule" aria-labelledby="recent-heading">{recent.map((session) => <li key={session.id} className="schedule-item">
         <button type="button" className={`schedule-row ${view === 'workspace' && session.id === activeSession.id ? 'is-current' : ''}`} title={session.title || session.draft || t('layout.newSession')} aria-current={view === 'workspace' && session.id === activeSession.id ? 'page' : undefined} onClick={() => onOpenSession(session.id)}>
+          <Icon name={session.remote ? 'chat' : 'pen'} size={14} />
           <span className="schedule-title">{session.title || session.draft || t('layout.newSession')}</span>
           <time className="schedule-time" dateTime={new Date(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt).toISOString()}>{formatScheduleTime(Date.parse(session.remote?.updatedAt ?? '') || session.createdAt, language, yesterday)}</time>
         </button>
         <SessionActions session={session} onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} />
-      </li>)}</ul> : <div className="rail-empty"><p>{t('layout.noSessions')}</p><span>{t('layout.noSessionsHint')}</span></div>}
+      </li>)}</ul> : <p className="rail-empty">{t('layout.noSessionsHint')}</p>}
     </div>
     <footer className="rail-foot">
-      <button type="button" className="rail-row" onClick={onOpenSettings}><Icon name="settings" size={15} /><span>{t('layout.settings')}</span></button>
+      <NavigationItem icon="settings" label={t('layout.settings')} onClick={onOpenSettings}>
+        <span className="rail-version">{t('layout.version')}</span>
+      </NavigationItem>
     </footer>
   </aside>
 }

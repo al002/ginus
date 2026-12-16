@@ -84,10 +84,20 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
       <header className="topbar">
         <div className="topbar-leading">
           <button ref={sidebarButtonRef} type="button" className="icon-button" title={`${t(sidebarOpen ? 'layout.collapseSidebar' : 'layout.openSidebar')} (${shortcut}B)`} aria-label={t(sidebarOpen ? 'layout.collapseSidebar' : 'layout.openSidebar')} aria-controls="app-sidebar" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><Icon name="sidebar" size={17} /></button>
-          {view === 'workspace' && <h1 className="topbar-title" title={activeSession.title}>{activeSession.title || t('layout.workspace')}</h1>}
+          {view === 'automation-detail'
+            ? <button className="text-button" type="button" onClick={() => showAutomations()}><Icon name="back" size={15} />{t('automations.title')}</button>
+            : <span className="topbar-title" title={view === 'workspace' && activeSession.title || undefined}>
+                {view === 'workspace' ? activeSession.title || t('layout.newSession') : t('layout.workspace')}
+              </span>}
         </div>
         <div className="topbar-trailing">
           <ToolbarClock />
+          <span className={`connection is-${connectionState}`} role="status">
+            <span className="connection-dot" aria-hidden="true" />
+            <span>{t(`connection.${connectionState}`)}</span>
+          </span>
+          {!connected && <button type="button" className="icon-button" title={t('connection.retry')}
+            aria-label={t('connection.retry')} onClick={() => backendSocket.reconnect()}><Icon name="refresh" size={16} /></button>}
         </div>
       </header>
       <main id="workspace" ref={mainRef} className="workspace-main" tabIndex={-1} aria-label={t('layout.workspace')}>
@@ -109,16 +119,6 @@ export function AppLayout({ theme, onThemeChange, connectionState }: {
           onCreate={task => setTasks(previous => [task, ...previous])} onOpen={showAutomations} onDelete={deleteAutomation} />}
         {view === 'sessions' && <SessionsPage onRenameSession={onRenameSession} onDeleteSession={onDeleteSession} sessions={visibleSessions} query={query} onQueryChange={setQuery} onOpenSession={openSession} onNewSession={newSession} searchRef={searchRef} />}
       </main>
-      <footer className="statusbar">
-        <span>{t('layout.version')}</span>
-        <div className="statusbar-connection">
-          <span className={`connection is-${connectionState}`} role="status">
-            <span className="connection-dot" aria-hidden="true" />
-            <span>{t(`connection.${connectionState}`)}</span>
-          </span>
-          {!connected && <button type="button" className="text-button" onClick={() => backendSocket.reconnect()}>{t('connection.retry')}</button>}
-        </div>
-      </footer>
     </div>
   </div>
   {settingsOpen && <Suspense fallback={<span role="status">{t('layout.settings')}</span>}><SettingsPage initialSection={settingsSection} theme={theme} onThemeChange={onThemeChange} textSize={textSize} onTextSizeChange={setTextSize} providers={providers} defaultModel={defaultModel} providerDetailStatus={providerDetailStatus} onProviderOpen={loadProviderDetail} onProviderChange={updateProvider} onDefaultChange={chooseDefault} onBack={returnToApp} /></Suspense>}

@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
 
 const paths = {
+  layers: <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5" />,
+  history: <><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6" /><path d="M12 7v5l3 2" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 6.5V12l3.5 2" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-9v.5" /></>,
@@ -46,6 +48,6 @@ export function Icon({ name, size = 18, className }: { name: IconName; size?: nu
 // An original, themeable mark shared by startup and the workspace.
 export function BrandMark({ size = 32 }: { size?: number }) {
   return <span className="brand-mark" style={{ '--mark-size': `${size}px` } as CSSProperties} aria-hidden="true">
-    <svg viewBox="0 0 40 40" fill="none"><path d="M28 12a12 12 0 1 0 3.8 12H21" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /><path d="m29 4 1.6 4.4L35 10l-4.4 1.6L29 16l-1.6-4.4L23 10l4.4-1.6Z" fill="var(--spark)" /></svg>
+    <svg viewBox="0 0 40 40" fill="none"><path d="M28 12a12 12 0 1 0 3.8 12H21" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /><path d="m29 4 1.6 4.4L35 10l-4.4 1.6L29 16l-1.6-4.4L23 10l4.4-1.6Z" fill="currentColor" /></svg>
   </span>
 }

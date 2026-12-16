@@ -4,8 +4,9 @@ import { modelKey, validBaseUrl } from '../providers/catalog'
 import { updateCredentials } from '../api/credentials'
 import type { Provider, ProviderDetailStatus } from '../providers/types'
 import type { TextSize, ThemePreference } from '../theme'
-import { BrandMark, Icon } from './Icon'
-import { SettingsButton, SettingsInput, SettingsSecretInput } from './SettingsControls'
+import { Icon } from './Icon'
+import { WorkspaceBrand, NavigationItem } from './WorkspaceControls'
+import { PreferenceGroup, SettingsButton, SettingsInput, SettingsSecretInput } from './SettingsControls'
 
 export type SettingsSection = 'general' | 'api-keys' | 'models'
 type Props = {
@@ -50,13 +51,13 @@ export function SettingsPage(props: Props) {
   return <div className="settings-shell">
     <a className="skip-link" href="#settings-main">{t('settings.skipToContent')}</a>
     <aside className="settings-rail" aria-label={t('settings.navigation')}>
-      <header className="rail-brand"><BrandMark size={24} /><strong>Ginus</strong></header>
+      <WorkspaceBrand />
       <button type="button" className="settings-back" title={t('settings.backToApp')} onClick={props.onBack}><Icon name="back" size={15} /><span>{t('settings.backToApp')}</span></button>
       <h2 className="rail-label">{t('settings.title')}</h2>
       <nav className="rail-nav" aria-label={t('settings.navigation')}>
-        <button type="button" className={`rail-row ${section === 'general' ? 'is-current' : ''}`} title={t('settings.general')} aria-current={section === 'general' ? 'page' : undefined} onClick={() => navigate('general')}><Icon name="settings" size={15} /><span>{t('settings.general')}</span></button>
-        <button type="button" className={`rail-row ${section === 'api-keys' ? 'is-current' : ''}`} title={t('settings.apiKeys')} aria-current={section === 'api-keys' ? 'page' : undefined} onClick={() => navigate('api-keys')}><Icon name="key" size={15} /><span>{t('settings.apiKeys')}</span></button>
-        <button type="button" className={`rail-row ${section === 'models' ? 'is-current' : ''}`} title={t('settings.models')} aria-current={section === 'models' ? 'page' : undefined} onClick={() => navigate('models')}><Icon name="spark" size={15} /><span>{t('settings.models')}</span></button>
+        <NavigationItem icon="settings" label={t('settings.general')} current={section === 'general'} onClick={() => navigate('general')} />
+        <NavigationItem icon="key" label={t('settings.apiKeys')} current={section === 'api-keys'} onClick={() => navigate('api-keys')} />
+        <NavigationItem icon="spark" label={t('settings.models')} current={section === 'models'} onClick={() => navigate('models')} />
       </nav>
     </aside>
     <div className="settings-body">
@@ -65,26 +66,15 @@ export function SettingsPage(props: Props) {
           {section === 'general' ? <>
             <header className="settings-head"><h1>{t('settings.general')}</h1><p>{t('settings.generalHint')}</p></header>
             <section className="settings-block" aria-label={t('settings.general')}>
-              <fieldset className="setting-field">
-                <legend className="sr-only">{t('settings.language')}</legend>
-                <div className="setting-copy"><span className="setting-label">{t('settings.language')}</span><p className="setting-hint">{t('settings.languageHint')}</p></div>
-                <div className="setting-options"><label className="radio-option"><input type="radio" name="language-preference" value="en" checked={i18n.resolvedLanguage === 'en'} onChange={() => {
-                  // TODO(preferences): sync language preference with backend configuration.
-                  void i18n.changeLanguage('en')
-                }} /><span>English</span></label><label className="radio-option"><input type="radio" name="language-preference" value="zh" checked={i18n.resolvedLanguage === 'zh'} onChange={() => {
-                  void i18n.changeLanguage('zh')
-                }} /><span>简体中文</span></label></div>
-              </fieldset>
-              <fieldset className="setting-field">
-                <legend className="sr-only">{t('settings.appearance')}</legend>
-                <div className="setting-copy"><span className="setting-label">{t('settings.appearance')}</span><p className="setting-hint">{t('settings.appearanceHint')}</p></div>
-                <div className="setting-options"><label className="radio-option"><input type="radio" name="theme-preference" value="system" checked={props.theme === 'system'} onChange={() => props.onThemeChange('system')} /><span>{t('settings.system')}</span></label><label className="radio-option"><input type="radio" name="theme-preference" value="light" checked={props.theme === 'light'} onChange={() => props.onThemeChange('light')} /><span>{t('settings.light')}</span></label><label className="radio-option"><input type="radio" name="theme-preference" value="dark" checked={props.theme === 'dark'} onChange={() => props.onThemeChange('dark')} /><span>{t('settings.dark')}</span></label></div>
-              </fieldset>
-              <fieldset className="setting-field">
-                <legend className="sr-only">{t('settings.textSize')}</legend>
-                <div className="setting-copy"><span className="setting-label">{t('settings.textSize')}</span><p className="setting-hint">{t('settings.textSizeHint')}</p></div>
-                <div className="setting-options"><label className="radio-option"><input type="radio" name="text-size" value="small" checked={props.textSize === 'small'} onChange={() => props.onTextSizeChange('small')} /><span>{t('settings.small')}</span></label><label className="radio-option"><input type="radio" name="text-size" value="standard" checked={props.textSize === 'standard'} onChange={() => props.onTextSizeChange('standard')} /><span>{t('settings.standard')}</span></label><label className="radio-option"><input type="radio" name="text-size" value="large" checked={props.textSize === 'large'} onChange={() => props.onTextSizeChange('large')} /><span>{t('settings.large')}</span></label></div>
-              </fieldset>
+              <PreferenceGroup name="language-preference" label={t('settings.language')} hint={t('settings.languageHint')}
+                options={[{ value: 'en', label: 'English' }, { value: 'zh', label: '简体中文' }]}
+                value={i18n.resolvedLanguage ?? 'en'} onChange={language => void i18n.changeLanguage(language)} />
+              <PreferenceGroup<ThemePreference> name="theme-preference" label={t('settings.appearance')} hint={t('settings.appearanceHint')}
+                options={(['system', 'light', 'dark'] as const).map(value => ({ value, label: t(`settings.${value}`) }))}
+                value={props.theme} onChange={props.onThemeChange} />
+              <PreferenceGroup<TextSize> name="text-size" label={t('settings.textSize')} hint={t('settings.textSizeHint')}
+                options={(['small', 'standard', 'large'] as const).map(value => ({ value, label: t(`settings.${value}`) }))}
+                value={props.textSize} onChange={props.onTextSizeChange} />
             </section>
             <section className="settings-block" aria-labelledby="settings-preview-heading">
               <div className="settings-block-head"><h2 id="settings-preview-heading">{t('settings.preview')}</h2></div>

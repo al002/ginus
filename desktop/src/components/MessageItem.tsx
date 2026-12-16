@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UiMessage } from '../conversation/normalize.ts'
-import { Icon } from './Icon'
+import { BrandMark, Icon } from './Icon'
 
 const MessageMarkdown = lazy(() => import('./MessageMarkdown'))
 
@@ -49,6 +49,9 @@ export function MessageItem({ message, editing, onEdit, setEditing }: {
 
   return (
     <article className={`record-entry is-${message.role}`} aria-label={t(message.role === 'user' ? 'conversation.you' : 'conversation.agent')}>
+      {message.role === 'assistant' && <header className="entry-agent">
+        <BrandMark size={21} />{t('conversation.agent')}
+      </header>}
       <div className="entry-body">
         {loading
           ? <span className="message-loading" role="status" aria-label={t('conversation.run.modeling')} />

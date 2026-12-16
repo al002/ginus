@@ -21,9 +21,9 @@ export function AutomationDetailPage({ task, onUpdate, onDelete }: {
       <header className="automation-detail-head">
         <h1>{task.name}</h1>
         <div className="automation-detail-actions">
-          <FormButton variant="primary" onClick={() => {
-            // TODO: POST /v1/tasks/{task_id}/run and render the accepted session.
-          }}><Icon name="play" size={14} />{t('automations.runNow')}</FormButton>
+          <FormButton variant="primary" disabled title={t('automations.preview')}>
+            <Icon name="play" size={14} />{t('automations.runNow')}
+          </FormButton>
           <FormButton onClick={() => setEditing(value => !value)} aria-expanded={editing}>{t(editing ? 'sessions.cancel' : 'automations.edit')}</FormButton>
           <FormButton variant="text" className="automation-detail-delete" onClick={() => onDelete(task.id)}>
             <Icon name="trash" size={14} />{t('automations.delete')}
@@ -31,6 +31,7 @@ export function AutomationDetailPage({ task, onUpdate, onDelete }: {
         </div>
       </header>
 
+      <p className="automation-note"><Icon name="info" size={14} />{t('automations.preview')}</p>
       <div className="automation-detail-schedule">
         <FormSwitch checked={task.enabled} label={t(task.enabled ? 'automations.disable' : 'automations.enable')}
           onChange={enabled => {

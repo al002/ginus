@@ -19,6 +19,7 @@ export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled
   const { t } = useTranslation()
   const hasMessages = messages.length > 0
 
+  const welcome = !hasMessages && !composerProps.session.remote
   const locked = busy || composerProps.session.executionState === 'creating'
   const state: ComposerState = activeRun?.phase === 'interrupted'
     ? { phase: 'interrupted' }
@@ -30,23 +31,25 @@ export function SessionWorkspace({ messages, busy, activeRun, runActionsDisabled
     : { phase: locked ? 'submitting' : 'idle' }
 
   return (
-    <div className="session-workspace">
-      <section className="record" aria-label={t('layout.conversation')}>
-        {hasMessages || composerProps.session.remote ? (
-          <MessageList onEdit={onEdit} messages={messages} visible={composerProps.visible} onResume={onResumeStopped} />
-        ) : (
-          <div className="welcome-scroll">
-            <div className="reading-column">
-              <h1 className="welcome-heading">{t('welcome.title')}</h1>
-              <p className="welcome-lede">{t('welcome.description')}</p>
-            </div>
-          </div>
-        )}
-        <div className="composer-dock">
-          <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
-          <Composer {...composerProps} hasMessages={hasMessages} state={state} />
-        </div>
-      </section>
-    </div>
+    <section className={welcome ? 'record is-new' : 'record'} aria-label={t('layout.conversation')}>
+      {!welcome && <MessageList onEdit={onEdit} messages={messages} visible={composerProps.visible} onResume={onResumeStopped} />}
+      <div className="composer-dock">
+        {welcome && <header className="welcome" data-enter="">
+          <AgentGlyph />
+          <h1><label htmlFor="session-input">{t('welcome.title')}</label></h1>
+        </header>}
+        <RunStatus run={activeRun} disabled={runActionsDisabled} onAction={onRunAction} />
+        <Composer {...composerProps} hasMessages={hasMessages} state={state} />
+      </div>
+    </section>
   )
+}
+
+// A single set of interlocking orbits, drawn at the current display density.
+function AgentGlyph() {
+  return <svg className="agent-glyph" viewBox="-2 -8 104 104" fill="none" aria-hidden="true">
+    {Array.from({ length: 32 }, (_, i) =>
+      <ellipse key={i} cx={50 + 10 * Math.cos(i * Math.PI / 16)} cy="44"
+        rx="38" ry="19" transform={`rotate(${i * 5.625 - 42} 50 44)`} />)}
+  </svg>
 }

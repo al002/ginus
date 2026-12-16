@@ -6,6 +6,10 @@ import { Dropdown } from './Dropdown'
 import type { Drafts } from '../hooks/drafts'
 import { Icon } from './Icon'
 
+const starters = [
+  ['research', 'globe'], ['summarize', 'file'], ['plan', 'sessions'], ['code', 'code'],
+] as const
+
 export type ComposerState =
   | { phase: 'idle' | 'submitting' | 'interrupted' }
   | { phase: 'running' | 'cancelling'; onCancel?: () => void; locked: boolean }
@@ -68,6 +72,15 @@ export function Composer({ session, state, drafts, hasMessages, modelChoices, de
     onUpdate({ attachments: [...session.attachments, ...additions.map((file) => ({ id: crypto.randomUUID(), name: file.name, size: file.size }))] })
   }
 
+  function startDraft(prompt: string) {
+    if (draftLocked || drafts.read(session.id)) return
+    drafts.write(session.id, prompt)
+    requestAnimationFrame(() => {
+      composerRef.current?.focus()
+      composerRef.current?.setSelectionRange(prompt.length, prompt.length)
+    })
+  }
+
   return <div className="composer-area">
     <input ref={fileRef} type="file" multiple hidden onChange={(event) => {
       addFiles(event.target.files)
@@ -77,7 +90,7 @@ export function Composer({ session, state, drafts, hasMessages, modelChoices, de
       event.preventDefault()
       if (!sendDisabled) onSubmit()
     }}>
-      <label htmlFor="session-input" className="sr-only">{t('composer.label')}</label>
+      {(remote || hasMessages) && <label htmlFor="session-input" className="sr-only">{t('composer.label')}</label>}
       <textarea id="session-input" ref={composerRef} readOnly={draftLocked} value={draft} rows={1} placeholder={t(hasMessages ? 'composer.followUp' : 'composer.placeholder')} onChange={(event) => drafts.write(session.id, event.target.value)} onKeyDown={(event) => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
           event.preventDefault()
@@ -107,7 +120,7 @@ export function Composer({ session, state, drafts, hasMessages, modelChoices, de
               })),
             ]}
             onChange={modelKey => onUpdate({ modelKey: modelKey || undefined })}
-          /> : <button type="button" className="composer-chip" onClick={onSettings}>{t('composer.selectModel')}<Icon name="chevron" size={11} /></button>}
+          /> : <button type="button" className="composer-chip" onClick={onSettings}><Icon name="layers" size={15} /><span className="composer-model-name">{t('composer.selectModel')}</span><Icon name="down" size={13} /></button>}
           {modelChoices.length > 0 && <button type="button" className="icon-button composer-manage" aria-label={t('composer.manageModels')} title={t('composer.manageModels')} onClick={onSettings}><Icon name="settings" size={13} /></button>}
         </div>
         <div className="composer-actions"><button type="button" disabled={draftLocked} className="icon-button" title={t('context.addFiles')} aria-label={t('context.addFiles')} onClick={() => fileRef.current?.click()}><Icon name="attach" size={17} /></button>
@@ -115,16 +128,23 @@ export function Composer({ session, state, drafts, hasMessages, modelChoices, de
             className={`composer-send${spinning ? ' is-running' : ''}`} disabled={runActive ? !onCancel : sendDisabled}
             aria-label={actionLabel} title={actionLabel} aria-busy={spinning}
             onClick={runActive ? onCancel : undefined}>
-            {spinning ? (
+            {onCancel ? <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect width="12" height="12" x="2" y="2" rx="3" fill="currentColor" /></svg> : spinning ? (
               <svg className="composer-spinner" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
                 <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="2" opacity=".22" />
                 <path d="M9 2a7 7 0 1 1-7 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
               </svg>
-            ) : <Icon name="arrow" size={16} />}
+            ) : <Icon name="arrow" size={20} />}
           </button>
         </div>
       </div>
     </form>
-    <p id="composer-hint" className="sr-only">{t('composer.hint')}</p>
+    <p id="composer-hint" className={!remote && !hasMessages && draft ? 'composer-hint' : 'sr-only'}>{t('composer.hint')}</p>
+    {!remote && !hasMessages && !draft && !draftLocked &&
+      <div className="task-starters" role="group" aria-label={t('welcome.suggestions')}>
+        {starters.map(([id, icon]) => <button key={id} type="button"
+          onClick={() => startDraft(t(`welcome.${id}Prompt`))}>
+          <Icon name={icon} size={16} />{t(`welcome.${id}`)}
+        </button>)}
+      </div>}
   </div>
 }

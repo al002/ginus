@@ -13,7 +13,7 @@ export function useSessions(connected: boolean, onError: (key: string) => void) 
   const loaded = useRef(false)
 
   useEffect(() => {
-    if (loaded.current) return
+    if (!connected || loaded.current) return
     const controller = new AbortController()
     listSessions(controller.signal).then(items => {
       if (controller.signal.aborted) return

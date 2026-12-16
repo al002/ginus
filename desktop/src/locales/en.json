@@ -22,7 +22,7 @@
     "newSession": "New session",
     "allSessions": "All sessions",
     "noSessions": "No sessions yet.",
-    "noSessionsHint": "Your conversations will appear here."
+    "noSessionsHint": "New conversations will appear here."
   },
   "automations": {
     "title": "Automations",
@@ -68,9 +68,9 @@
   "connection": {
     "connected": "Local service connected",
     "connecting": "Connecting to local service…",
-    "reconnecting": "Local service disconnected · retrying",
+    "reconnecting": "Reconnecting to local service…",
     "disconnected": "Local service disconnected",
-    "configuration-error": "Local service connection configuration error",
+    "configuration-error": "Local service not configured",
     "retry": "Reconnect"
   },
   "sessions": {
@@ -78,11 +78,11 @@
     "searchPlaceholder": "Search sessions…",
     "saved": "Conversation",
     "draft": "Draft",
-    "queued": "Waiting",
+    "creating": "Starting",
     "error": "Needs attention",
     "noResults": "No matching sessions",
     "noResultsHint": "Try a different word or a shorter search.",
-    "empty": "Room for your next idea",
+    "empty": "No sessions yet",
     "emptyHint": "Start a conversation and come back to it here.",
     "today": "Today",
     "yesterday": "Yesterday",
@@ -106,17 +106,24 @@
   },
   "splash": {
     "starting": "Starting Ginus",
-    "tagline": "A little more possibility.",
+    "tagline": "Connecting to the local service…",
     "caption": "Local, auditable work on your device"
   },
   "welcome": {
-    "eyebrow": "Your personal agent",
-    "title": "What would you like to do?",
-    "description": "Start a local task and keep its context, sources, and results on this device."
+    "title": "What should we work on?",
+    "suggestions": "Task ideas",
+    "research": "Research a topic",
+    "researchPrompt": "Research this topic, compare different perspectives and cite your sources: ",
+    "summarize": "Summarize notes",
+    "summarizePrompt": "Turn these notes into a summary, decisions and action items:\n",
+    "plan": "Make a plan",
+    "planPrompt": "Break this goal into weekly steps and list what I need to prepare: ",
+    "code": "Review code",
+    "codePrompt": "Review this code for logic errors and suggest test cases I can run:\n"
   },
   "composer": {
     "label": "Write a message",
-    "placeholder": "Ask anything, or share an idea…",
+    "placeholder": "Describe a task, ask a question, or paste content…",
     "followUp": "Add a follow-up…",
     "mode": "Mode",
     "selectModel": "Select model",

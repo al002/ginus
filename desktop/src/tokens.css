@@ -1,0 +1,126 @@
+/* Ginus desktop. Text scaling is independent of control geometry. */
+:root {
+  color-scheme: light;
+  --ui-text-scale: 1;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-code: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --type-caption: calc(12px * var(--ui-text-scale));
+  --type-ui: calc(13px * var(--ui-text-scale));
+  --type-label: calc(14px * var(--ui-text-scale));
+  --type-body: calc(15px * var(--ui-text-scale));
+  --type-title: calc(24px * var(--ui-text-scale));
+  --type-display: calc(clamp(24px, 2.6vw, 34px) * var(--ui-text-scale));
+
+  --cobalt: #1f2de6;
+  --grey-50: #f6f7fa;
+  --grey-100: #eef0f3;
+  --grey-200: #e2e5ea;
+  --grey-400: #aab2c0;
+  --grey-600: #626b7c;
+  --grey-700: #424c5d;
+  --grey-900: #161b26;
+  --grey-950: #0e121b;
+
+  --bg: var(--grey-50);
+  --surface: #fff;
+  --surface-muted: var(--grey-100);
+  --inspector: var(--bg);
+  --text: var(--grey-900);
+  --text-secondary: var(--grey-700);
+  --text-muted: var(--grey-600);
+  --text-faint: #81899a;
+  --border: var(--grey-200);
+  --border-strong: #c8ced9;
+  --hover: #e9ecf2;
+  --accent: var(--cobalt);
+  --accent-hover: #1420bd;
+  --on-accent: #fff;
+  --selected: #e5ebff;
+  --brand: var(--cobalt);
+  --brand-light: #649fff;
+  --ok: #127554;
+  --wait: #995609;
+  --danger: #b43039;
+  --scrim: rgb(14 18 27 / 32%);
+  --shadow-popover: 0 8px 32px rgb(23 38 77 / 13%), 0 2px 5px rgb(23 38 77 / 6%);
+  --shadow-composer: 0 8px 32px rgb(32 46 85 / 7%), 0 2px 5px rgb(32 46 85 / 5%);
+  --focus-ring: var(--accent);
+  --selection-bg: var(--accent);
+  --selection-fg: var(--on-accent);
+  --bubble: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  --ui-radius-small: 5px;
+  --ui-radius-control: 8px;
+  --ui-radius-panel: 12px;
+  --ui-radius-composer: 20px;
+  --ui-radius-pill: 999px;
+  --control-size: 34px;
+  --rail-width: clamp(224px, 21vw, 264px);
+  --thread-width: 736px;
+  --page-width: 784px;
+  --toolbar-height: 60px;
+  --motion-feedback: 120ms;
+  --motion-enter: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  /* Fixed 4px grid. Text scaling stays independent of layout spacing. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-16: 64px;
+
+  /* Keep nested relationships closer than their surrounding groups. */
+  --space-tight: var(--space-1);   /* icon + label, value + hint */
+  --space-related: var(--space-2); /* controls in one action group */
+  --space-stack: var(--space-3);   /* adjacent content blocks */
+  --space-group: var(--space-4);   /* distinct groups within a panel */
+  --space-section: var(--space-6); /* independent sections */
+  --page-gutter: var(--space-10);
+  --popover-gap: var(--space-tight);
+  --popover-edge: var(--space-related);
+  --layer-sidebar: 30;
+  --layer-backdrop: 20;
+  --layer-popover: 40;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--grey-950);
+  --surface: #171b24;
+  --surface-muted: #222834;
+  --inspector: #1c222e;
+  --text: #f2f5fb;
+  --text-secondary: #c7cfdd;
+  --text-muted: var(--grey-400);
+  --text-faint: #8994a8;
+  --border: #303745;
+  --border-strong: #485265;
+  --hover: #262e3e;
+  --accent: #94b1ff;
+  --accent-hover: #b6cbff;
+  --on-accent: #0c183a;
+  --selected: #222f50;
+  --brand-light: #507bff;
+  --ok: #67d6aa;
+  --wait: #ffbb65;
+  --danger: #ff9095;
+  --scrim: rgb(0 0 0 / 55%);
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 45%);
+  --shadow-composer: 0 6px 24px rgb(0 0 0 / 24%);
+}
+
+@media (max-width: 900px) {
+  :root { --page-gutter: var(--space-6); }
+}
+@media (max-width: 767px) {
+  :root { --page-gutter: var(--space-4); --toolbar-height: 52px; }
+}
+@media (pointer: coarse), (max-width: 520px) {
+  :root { --control-size: 44px; }
+}

@@ -2,6 +2,8 @@ import { SessionActions, type SessionActionsProps } from './SessionActions'
 import { useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sessionSearchText, type Session } from '../types'
+import { EmptyState } from './WorkspaceControls'
+import { FormButton } from './FormControls'
 import { Icon } from './Icon'
 
 export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, onNewSession, searchRef, onRenameSession, onDeleteSession }: SessionActionsProps & {
@@ -35,7 +37,7 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
   return <section className="sessions-view">
     <header className="sessions-head">
       <h1>{t('layout.allSessions')}</h1>
-      <button type="button" className="button-primary" onClick={onNewSession}><Icon name="plus" size={15} />{t('layout.newSession')}</button>
+      <FormButton variant="primary" onClick={onNewSession}><Icon name="plus" size={15} />{t('layout.newSession')}</FormButton>
     </header>
     <label className="search-field"><Icon name="search" size={15} /><span className="sr-only">{t('layout.search')}</span><input ref={searchRef} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder={t('sessions.searchPlaceholder')} /></label>
     {groups.size ? Array.from(groups, ([label, rows]) => (
@@ -54,6 +56,8 @@ export function SessionsPage({ sessions, query, onQueryChange, onOpenSession, on
           </li>
         ))}</ul>
       </section>
-    )) : <div className="sessions-empty"><h2>{t(query ? 'sessions.noResults' : 'sessions.empty')}</h2><p>{t(query ? 'sessions.noResultsHint' : 'sessions.emptyHint')}</p>{!query && <button type="button" className="button-secondary" onClick={onNewSession}>{t('layout.newSession')}<Icon name="arrowRight" size={15} /></button>}</div>}
+    )) : <EmptyState icon={query ? 'search' : 'history'} title={t(query ? 'sessions.noResults' : 'sessions.empty')}>
+      <p>{t(query ? 'sessions.noResultsHint' : 'sessions.emptyHint')}</p>
+    </EmptyState>}
   </section>
 }

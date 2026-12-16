@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { frequencies, previewNextRun, type Automation, type Frequency } from '../automations'
+import { EmptyState } from './WorkspaceControls'
 import { Icon } from './Icon'
 import { Dropdown } from './Dropdown'
 import { FormButton, FormTextarea } from './FormControls'
@@ -96,11 +97,11 @@ export function AutomationsPage({ tasks, onCreate, onOpen, onDelete }: {
           <h1>{t('automations.title')}</h1>
           <p>{t('automations.description')}</p>
         </div>
-        <FormButton type="button" ref={newButton} aria-expanded={creating} onClick={() => setCreating(!creating)}>
+        <FormButton variant="primary" ref={newButton} aria-expanded={creating} onClick={() => setCreating(!creating)}>
           <Icon name="plus" size={15} />{t('automations.new')}
         </FormButton>
       </header>
-      <p className="automation-note"><Icon name="info" size={14} />{t('automations.catchUp')}</p>
+      <p className="automation-note"><Icon name="info" size={14} />{t('automations.preview')}</p>
       {creating && <AutomationForm onCancel={closeForm} onSave={task => { onCreate(task); closeForm() }} />}
       {tasks.length > 0 ? <ul className="automation-list" aria-label={t('automations.scheduled')}>
         {tasks.map(task => <li className="automation-task" key={task.id} id={`automation-${task.id}`} tabIndex={-1}>
@@ -113,8 +114,7 @@ export function AutomationsPage({ tasks, onCreate, onOpen, onDelete }: {
           <FormButton type="button" variant="text" className="icon-button automation-delete" aria-label={t('automations.deleteTask', { name: task.name })}
             title={t('automations.delete')} onClick={() => onDelete(task.id)}><Icon name="trash" size={15} /></FormButton>
         </li>)}
-      </ul> : !creating && <p className="automation-empty">{t('automations.empty')}</p>}
-      {(creating || tasks.length > 0) && <p className="automation-note">{t('automations.preview')}</p>}
+      </ul> : !creating && <EmptyState icon="clock" title={t('automations.empty')} />}
     </div>
   </section>
 }

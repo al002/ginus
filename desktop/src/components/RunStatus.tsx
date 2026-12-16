@@ -35,7 +35,15 @@ export function RunStatus({ run, disabled, onAction }: {
   onAction: (action: RunAction) => void
 }) {
   const { t } = useTranslation()
-  if (!run || run.phase !== 'interrupted') return null
+  if (!run) return null
+  if (run.phase !== 'interrupted') {
+    return <div className="run-status run-progress" role="status">
+      <span className="message-loading" aria-hidden="true" />
+      {run.phase === 'tool' && run.toolName
+        ? t('conversation.run.usingTool', { name: run.toolName })
+        : t(`conversation.run.${run.phase}`)}
+    </div>
+  }
 
   const approval = run.interrupt?.value && typeof run.interrupt.value === 'object' &&
     'type' in run.interrupt.value && run.interrupt.value.type === 'tool_approval'

@@ -82,6 +82,7 @@ export function useWorkspaceNavigation(
     if (document.querySelector('dialog[open], :popover-open')) return
     if (event.defaultPrevented || event.isComposing || settingsOpen) return
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      if (event.key.toLowerCase() === 'n') { event.preventDefault(); if (!event.repeat) newSession() }
       if (event.key.toLowerCase() === 'k') { event.preventDefault(); showSessions(true) }
       if (event.key.toLowerCase() === 'b') { event.preventDefault(); setSidebarOpen((open) => !open) }
     }
