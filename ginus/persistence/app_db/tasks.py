@@ -156,6 +156,7 @@ class TaskRepository:
             return [DueCandidate(task_id=row[0], next_run_at=row[1]) for row in rows]
 
     def claim_due(self, task_id: str, *, observed: str) -> Task | None:
+        """Claim one run per task and skip its older missed occurrences."""
         with write_transaction(self.database_path) as db:
             now = self.clock()
             params = {"id": task_id, "observed": observed, "now": utc_text(now)}

@@ -199,3 +199,30 @@ def test_claim_due_once_after_edit(database, config):
         "2026-12-19T01:00Z"
     )
     assert not repository.list_due(now=now, batch_size=1)
+
+
+def test_each_overdue_task_runs_once_across_batches(database, config):
+    now = datetime.fromisoformat("2026-12-15T00:00Z")
+    repository = TaskRepository(database, clock=lambda: now)
+    task_ids = {repository.create(config)["task_id"] for _ in range(51)}
+    weekly = repository.create(
+        config.model_copy(update={"frequency": "weekly", "weekday": 3})
+    )
+    task_ids.add(weekly["task_id"])
+
+    # Several daily and weekly occurrences passed while the app was closed.
+    now = datetime.fromisoformat("2026-12-31T02:00Z")
+    claimed = []
+    while candidates := repository.list_due(now=now, batch_size=50):
+        for candidate in candidates:
+            task = repository.claim_due(
+                candidate["task_id"], observed=candidate["next_run_at"]
+            )
+            assert task is not None
+            assert datetime.fromisoformat(task["next_run_at"]) > now
+            claimed.append(task["task_id"])
+        assert len(claimed) <= len(task_ids)
+
+    assert len(claimed) == len(task_ids)
+    assert set(claimed) == task_ids
+    assert not repository.list_due(now=now, batch_size=50)
