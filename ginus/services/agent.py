@@ -29,6 +29,7 @@ from ginus.agent.nodes.finalize import (
     failed_result,
 )
 from ginus.agent.state import DisplayStatus
+from ginus.agent.writes import WriteOutcomes
 from ginus.errors import ConflictError, NotFoundError
 from ginus.persistence.app_db.runs import RunRepository
 from ginus.persistence.app_db.sessions import SessionRepository
@@ -427,12 +428,7 @@ class AgentService:
 
     @staticmethod
     def _cancelled_result(emitter: RunEmitter) -> dict:
-        return {
-            "status": "cancelled",
-            "text": emitter.streamed_text,
-            "sources": [],
-            "error": None,
-        }
+        return emitter.writes.stopped(emitter.streamed_text)
 
     async def dismiss(self, *, session_id: UUID, run_id: UUID) -> dict:
         sid, rid = str(session_id), str(run_id)
@@ -444,22 +440,39 @@ class AgentService:
                 raise NotFoundError("run_not_found")
             if run["status"] != "interrupted" or sid in self._tasks:
                 raise ConflictError("run_not_dismissable")
+            writes = WriteOutcomes()
+            try:
+                snapshot = await self.graph.aget_state(
+                    {"configurable": {"thread_id": rid}}
+                )
+            except Exception:  # noqa: BLE001 - dismissal must tolerate unreadable checkpoints
+                logger.warning("Could not load dismissed checkpoint %s", rid)
+            else:
+                values = getattr(snapshot, "values", None)
+                if (
+                    isinstance(values, dict)
+                    and values.get("run_id") == rid
+                    and values.get("session_id") == sid
+                ):
+                    writes.restore(values)
+            result = writes.stopped("The unfinished run was dismissed.")
             if not await asyncio.to_thread(self.conversations.has_assistant, sid, rid):
                 record = await asyncio.to_thread(
                     self.conversations.append_assistant,
                     sid,
                     run_id=rid,
-                    status="cancelled",
-                    content=[
-                        {"type": "text", "text": "The unfinished run was dismissed."}
-                    ],
-                    error=None,
+                    status=result["status"],
+                    content=build_content(result),
+                    error=result["error"],
                 )
                 self.hub.emit(sid, message_appended_event(sid, record))
-            await asyncio.to_thread(self.runs.finish, rid, "cancelled")
+            status = result["status"]
+            await asyncio.to_thread(
+                self.runs.finish, rid, status, (result["error"] or {}).get("code")
+            )
             await self.saver.adelete_thread(rid)
-        self.hub.emit(sid, run_status_event(sid, rid, "cancelled"))
-        return {"status": "cancelled"}
+        self.hub.emit(sid, run_status_event(sid, rid, status))
+        return {"status": status}
 
     async def edit(
         self, *, session_id: UUID, message_id: UUID, text: str, revision: int

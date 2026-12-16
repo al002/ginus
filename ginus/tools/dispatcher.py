@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from copy import copy
+from dataclasses import asdict
 from typing import TYPE_CHECKING, cast
 
 import httpx
@@ -26,10 +27,12 @@ from ginus.policy import (
     PolicyRequest,
 )
 from ginus.tools.errors import ToolError, ToolResult, tool_error
-from ginus.tools.files import RootHandle
+from ginus.tools.files import RootHandle, WritePrecondition
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from pydantic import BaseModel
 
     from ginus.tools.registry import ToolEntry
 
@@ -44,6 +47,7 @@ class PolicyApprovalRequired(Exception):
 
 
 class ToolDispatcher:
+    expected: WritePrecondition | None = None
     before_commit: Callable[[], None] | None = None
 
     def __init__(
@@ -57,8 +61,10 @@ class ToolDispatcher:
         credentials: CredentialStore,
         policy: PolicyEngine | None = None,
         executions: ToolExecutions | None = None,
+        record_write: Callable[[ToolResult], None] | None = None,
     ):
         self.executions = executions
+        self.record_write = record_write
         self.registry = registry
         self.roots = roots
         self.http = http
@@ -88,6 +94,7 @@ class ToolDispatcher:
         agent_type: str = "agent",
         approval: ApprovalGrant | None = None,
         execution_scope: str = "",
+        expected: WritePrecondition | None = None,
     ) -> ToolResult:
         self._check_cancelled()
         entry = self.registry.get(name)
@@ -102,7 +109,7 @@ class ToolDispatcher:
         store = self.executions
         call = None
         if consequential and store is not None:
-            if not session_id or not run_id or not tool_call_id:
+            if not session_id or not run_id or not tool_call_id or not execution_scope:
                 return tool_error("missing_execution_identity")
             if approval is not None and (
                 approval.session_id != session_id
@@ -123,11 +130,19 @@ class ToolDispatcher:
             # Describing the target can observe changes caused by the original call.
             previous = await asyncio.to_thread(store.lookup, call)
             if previous is not None:
+                if name == "write_file" and self.record_write:
+                    self.record_write(previous)
                 return previous
 
+        describe_runtime = copy(self)
+        describe_runtime.expected = expected
         try:
-            capabilities = await asyncio.to_thread(entry.describe, args, self)
+            capabilities = await asyncio.to_thread(
+                entry.describe, args, describe_runtime
+            )
         except ToolError as error:
+            if name == "write_file" and approval:
+                return tool_error("approval_stale")
             return tool_error(error.code, detail=error.detail)
         except Exception:
             logger.exception("[tool:%s] capability description failed", name)
@@ -160,6 +175,9 @@ class ToolDispatcher:
             tool_name=name,
             capabilities=capabilities,
             roots=self.roots,
+            policy_context={"execution_scope": execution_scope}
+            if consequential
+            else {},
         )
         decision = (
             self.policy.verify_approval(request, approval)
@@ -171,20 +189,28 @@ class ToolDispatcher:
         if decision.effect == "ask":
             raise PolicyApprovalRequired(request=request, decision=decision)
 
-        if (
-            store is not None
-            and call is not None
-            and not await asyncio.to_thread(store.reserve, call)
-        ):
-            previous = await asyncio.to_thread(store.lookup, call)
-            return previous or tool_error("tool_outcome_unknown")
+        if consequential:
+            if store is None or call is None:
+                return tool_error("missing_execution_store")
+            if entry.concurrency != "thread":
+                return tool_error("unsupported_side_effect")
+            if name == "write_file" and (
+                approval is None
+                or expected is None
+                or capabilities[0].facts["precondition"] != asdict(expected)
+            ):
+                return tool_error("approval_stale")
+            runtime = copy(self)
+            runtime.expected = expected
+            return await runtime._thread_effect(
+                entry, args, store, call, request, approval
+            )
+
         self._check_cancelled()
         try:
             if entry.concurrency == "network":
                 async with asyncio.timeout(self.limits.fetch_timeout_s):
                     result = await cast(Awaitable[ToolResult], entry.impl(args, self))
-            elif consequential:
-                result = await self._thread_effect(entry, args)
             else:
                 async with asyncio.timeout(self.limits.tool_timeout_s):
                     result = await asyncio.to_thread(
@@ -212,45 +238,95 @@ class ToolDispatcher:
                 "tool_failed", retryable=True, detail=str(error) or type(error).__name__
             )
 
-        else:
-            if store is not None and call is not None:
-                try:
-                    await asyncio.to_thread(store.finish, call, result)
-                except Exception:
-                    logger.exception("Could not persist tool result for %s", name)
         self._check_cancelled()
         return result
 
-    async def _thread_effect(self, entry, args) -> ToolResult:
+    async def _thread_effect(
+        self,
+        entry: ToolEntry,
+        args: BaseModel,
+        store: ToolExecutions,
+        call: ToolExecution,
+        request: PolicyRequest,
+        approval: ApprovalGrant | None,
+    ) -> ToolResult:
         stopped = threading.Event()
         deadline = time.monotonic() + self.limits.tool_timeout_s
-        runtime = copy(self)
 
-        def check_commit():
+        def check_commit() -> None:
             if stopped.is_set() or self.cancel.is_set() or time.monotonic() >= deadline:
                 raise ToolError("write_aborted")
+            if approval:
+                decision = self.policy.verify_approval(request, approval)
+                if decision.effect != "allow":
+                    raise ToolError(decision.reason_code)
 
-        runtime.before_commit = check_commit
+        self.before_commit = check_commit
 
-        def invoke():
-            check_commit()
-            return entry.impl(args, runtime)
+        def invoke() -> ToolResult:
+            # Each repository method closes its transaction before returning.
+            if not store.reserve(call):
+                return store.lookup(call) or tool_error("tool_outcome_unknown")
+            try:
+                check_commit()
+                result = cast(ToolResult, entry.impl(args, self))
+            except ToolError as error:
+                result = tool_error(
+                    error.code, retryable=error.retryable, detail=error.detail
+                )
+            except Exception:
+                logger.exception("Unconfirmed outcome for %s", call.tool_name)
+                return tool_error("tool_outcome_unknown")
+            if (result.get("error") or {}).get("code") != "tool_outcome_unknown":
+                try:
+                    store.finish(call, result)
+                except Exception:
+                    logger.exception(
+                        "Could not persist tool result for %s", call.tool_name
+                    )
+            return result
 
         worker = asyncio.create_task(asyncio.to_thread(invoke))
+        cancelled = False
+        timed_out = False
+        # Drain even on repeated cancellation or timeout. Only the worker owns
+        # the reservation, and it must report whether the commit happened.
+        while not worker.done():
+            try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    stopped.set()
+                    break
+                await asyncio.wait_for(asyncio.shield(worker), timeout=remaining)
+            except TimeoutError:
+                stopped.set()
+                timed_out = True
+                break
+            except asyncio.CancelledError:
+                stopped.set()
+                cancelled = True
+                break
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                stopped.set()
+                cancelled = True
         try:
-            async with asyncio.timeout(self.limits.tool_timeout_s):
-                return await asyncio.shield(worker)
-        except (TimeoutError, asyncio.CancelledError) as error:
-            stopped.set()
-            # Once execution has begun, drain the worker before reporting a result.
-            await asyncio.gather(worker, return_exceptions=True)
-            if (
-                isinstance(error, TimeoutError)
-                and not worker.cancelled()
-                and worker.exception() is None
-            ):
-                return worker.result()
-            raise
+            result = worker.result()
+        except Exception:
+            logger.exception(
+                "Execution worker outcome is unconfirmed for %s", call.tool_name
+            )
+            result = tool_error("tool_outcome_unknown")
+        if call.tool_name == "write_file" and self.record_write:
+            self.record_write(result)
+        if cancelled or self.cancel.is_set():
+            raise asyncio.CancelledError
+        if timed_out:
+            raise TimeoutError
+        return result
 
     def _check_cancelled(self) -> None:
         if self.cancel.is_set():

@@ -15,10 +15,12 @@ from ginus.agent.budget import Budget
 from ginus.agent.nodes.finalize import terminal_result
 from ginus.agent.runtime import RunContext
 from ginus.agent.state import RunState
+from ginus.agent.writes import UNKNOWN, WriteOutcomes
 from ginus.policy import ApprovalGrant
 from ginus.tools.builtin.write_file import WRITE_IMPACT
 from ginus.tools.dispatcher import PolicyApprovalRequired
 from ginus.tools.errors import ToolResult, tool_error
+from ginus.tools.files import WritePrecondition
 
 
 async def prepare_tools_node(state: RunState) -> dict:
@@ -82,8 +84,27 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]) -> dict:
     decision = state.approval_decision
     rejected = list(state.rejected_actions)
     skipped = list(state.skipped_write_paths)
+    expected = None
     grant = None
     if approval is not None and decision == "approve":
+        if name == "write_file":
+            try:
+                raw_precondition = approval.get("precondition", {})
+                expected = WritePrecondition(
+                    **{
+                        key: raw_precondition[key]
+                        for key in (
+                            "operation",
+                            "root_identity",
+                            "relative_path",
+                            "parent_path",
+                            "parent_identity",
+                        )
+                    }
+                )
+            except (KeyError, TypeError):
+                # An incomplete checkpoint cannot authorize a write.
+                expected = None
         grant = ApprovalGrant(
             approval_id=approval["request_digest"],
             session_id=state.session_id,
@@ -119,6 +140,7 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]) -> dict:
                     tool_call_id=call["id"],
                     agent_type=state.agent_type,
                     approval=grant,
+                    expected=expected,
                     execution_scope=call.get("execution_scope", ""),
                 )
         except PolicyApprovalRequired as pending:
@@ -133,9 +155,23 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]) -> dict:
             result = _rejection(proposal, skipped)
         except TimeoutError:
             budget.add_active(started)
+            if context.emitter.writes.unknown:
+                result = context.emitter.writes.stopped()
+            else:
+                result = terminal_result(state, "failed", "active_time_exhausted")
+            if context.emitter.writes.sources:
+                summaries = [
+                    f"已写入 {source['path']}（SHA-256 {source['sha256']}）"
+                    for source in context.emitter.writes.sources
+                ]
+                result["text"] = "\n\n".join([result["text"], *summaries])
+                result["sources"] = list(
+                    dict.fromkeys([*result["sources"], *context.emitter.writes.sources])
+                )[:20]
             return {
                 "usage": budget.usage,
-                "result": terminal_result(state, "failed", "active_time_exhausted"),
+                "pending_tool_calls": [],
+                "result": result,
             }
 
     if approval is not None and grant and name == "write_file" and result["ok"]:
@@ -151,6 +187,17 @@ async def tools_node(state: RunState, runtime: Runtime[RunContext]) -> dict:
     replies = [_tool_message(call, name, result, context.limits)]
 
     budget.add_active(started)
+    if (result.get("error") or {}).get("code") == UNKNOWN:
+        writes = WriteOutcomes(unknown=True)
+        writes.restore({"messages": state.messages})
+        return {
+            "messages": replies,
+            "pending_tool_calls": [],
+            "pending_approval": None,
+            "approval_decision": None,
+            "usage": budget.usage,
+            "result": writes.stopped(),
+        }
     return {
         "messages": replies,
         "pending_tool_calls": remaining,

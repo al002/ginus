@@ -81,6 +81,8 @@ def test_before_startup(app):
 
 
 def test_configuration(app, client, path, payload, clock):
+    # Keep the overdue plan unclaimed while testing idempotent configuration edits.
+    client.portal.call(app.state.task_scheduler.stop)
     service = app.state.task_service
     original = client.get(path).json()
     assert original.items() >= payload.items()

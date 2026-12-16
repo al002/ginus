@@ -13,8 +13,13 @@ class RunScheduler:
         self.executions: dict[str, asyncio.Task] = {}
         self.cancel: dict[str, asyncio.Event] = {}
         self.stopping: set[str] = set()
+        self.max_concurrent_runs = max_concurrent_runs
         self.capacity = asyncio.Semaphore(max_concurrent_runs)
         self.shutting_down = False
+
+    def can_start_scheduled(self) -> bool:
+        busy = sum(not task.done() for task in self.tasks.values())
+        return not self.shutting_down and busy < self.max_concurrent_runs
 
     def lock(self, session_id: str) -> asyncio.Lock:
         return self.session_locks.setdefault(session_id, asyncio.Lock())

@@ -78,7 +78,7 @@ def test_config_store_rejects_relative_and_corrupt_values(tmp_path):
 
 
 @pytest.fixture
-def config_client(tmp_path, monkeypatch):
+def config_environment(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
     original_expanduser = os.path.expanduser
@@ -95,36 +95,41 @@ def config_client(tmp_path, monkeypatch):
     monkeypatch.setenv("GINUS_API_TOKEN", "test-sidecar-token")
     config = tmp_path / "config.json"
     monkeypatch.setenv("GINUS_CONFIG_FILE", str(config))
+
+
+def make_client(tmp_path):
     app = create_app(tmp_path / "app-data", 18766)
-    with TestClient(
+    return TestClient(
         app,
         base_url="http://127.0.0.1:18766",
         headers={
             "Origin": "http://127.0.0.1:1420",
             "Authorization": "Bearer test-sidecar-token",
         },
-    ) as client:
+    )
+
+
+@pytest.fixture
+def config_client(config_environment, tmp_path):
+    with make_client(tmp_path) as client:
         yield client
 
 
-def test_config_api(config_client, tmp_path):
-    client = config_client
-    response = client.get("/v1/config")
-    assert response.status_code == 200
-    assert response.json() == {"workspace_root": str(default_workspace_root())}
+def test_config_api(config_environment, tmp_path):
+    with make_client(tmp_path) as client:
+        response = client.get("/v1/config")
+        assert response.status_code == 200
+        assert response.json() == {"workspace_root": str(default_workspace_root())}
 
-    workspace = tmp_path / "configured"
-    response = client.patch("/v1/config", json={"workspace_root": str(workspace)})
-    assert response.status_code == 200
-    assert response.json() == {"workspace_root": str(workspace.resolve())}
-    assert client.get("/v1/config").json() == response.json()
-    config = tmp_path / "config.json"
-    assert json.loads(config.read_text()) == response.json()
-    assert not (tmp_path / "app-data" / "config.json").exists()
-    app = create_app(tmp_path / "app-data", 18766)
-    with TestClient(
-        app, base_url="http://127.0.0.1:18766", headers=client.headers
-    ) as restarted:
+        workspace = tmp_path / "configured"
+        response = client.patch("/v1/config", json={"workspace_root": str(workspace)})
+        assert response.status_code == 200
+        assert response.json() == {"workspace_root": str(workspace.resolve())}
+        assert client.get("/v1/config").json() == response.json()
+        config = tmp_path / "config.json"
+        assert json.loads(config.read_text()) == response.json()
+        assert not (tmp_path / "app-data" / "config.json").exists()
+    with make_client(tmp_path) as restarted:
         assert restarted.get("/v1/config").json() == response.json()
 
 

@@ -180,6 +180,18 @@ class TaskService:
             task = await asyncio.to_thread(self.get_task, task_id)
             return await self._launch(task)
 
+    async def run_due(self, task_id: UUID, observed: str) -> LaunchAccepted | None:
+        key = str(task_id)
+        async with self._lock(key):
+            if not self.agent.scheduler.can_start_scheduled():
+                return None
+            task = await asyncio.to_thread(
+                self.repository.claim_due, key, observed=observed
+            )
+            if task is None:
+                return None
+            return await self._launch(task)
+
     async def _launch(self, task: Task) -> LaunchAccepted:
         # A cancelled caller must keep the task lock until the worker threads
         # and the launch record have finished, even on repeated cancellation.

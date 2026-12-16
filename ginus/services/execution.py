@@ -91,6 +91,7 @@ class GraphExecutor:
             emitter=emitter,
         ) as context:
             if pending and values.get("fingerprint") == context.fingerprint:
+                emitter.writes.restore(values)
                 active_ms = values.get("usage", {}).get("active_ms", 0)
                 context = replace(context, deadline=context.deadline - active_ms / 1000)
                 state = (

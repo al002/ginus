@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from ginus.agent.state import DisplayStatus, Usage
+from ginus.agent.writes import WriteOutcomes
 
 
 class EventHub(Protocol):
@@ -61,6 +62,7 @@ class RunEmitter:
         self._hub = hub
         self._session_id = session_id
         self._run_id = run_id
+        self.writes = WriteOutcomes()
         self._fragments: list[str] = []
 
     def status(

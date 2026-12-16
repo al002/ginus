@@ -85,6 +85,7 @@ class RunFactory:
             credentials=self.credentials,
             policy=self.policy,
             executions=self.executions,
+            record_write=emitter.writes.record,
         )
         try:
             yield RunContext(

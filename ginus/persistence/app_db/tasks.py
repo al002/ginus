@@ -1,10 +1,12 @@
 """Task configuration and atomic schedule changes in the application database."""
 
+from __future__ import annotations
+
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 from uuid import uuid4
 
 from ginus.errors import InvalidError
@@ -47,6 +49,11 @@ def _parameters(
         "now": utc_text(now),
         "next": planned_time(previous, values, now=now),
     }
+
+
+class DueCandidate(TypedDict):
+    task_id: str
+    next_run_at: str
 
 
 class TaskRepository:
@@ -137,3 +144,34 @@ class TaskRepository:
                 "UPDATE tasks SET last_launch_error = ? WHERE task_id = ?",
                 (error_code, task_id),
             )
+
+    def list_due(self, *, now: datetime, batch_size: int) -> list[DueCandidate]:
+        with read_connection(self.database_path) as db:
+            rows = db.execute(
+                """SELECT task_id, next_run_at FROM tasks
+                   WHERE enabled = 1 AND next_run_at <= ?
+                   ORDER BY next_run_at, task_id LIMIT ?""",
+                (utc_text(now), batch_size),
+            )
+            return [DueCandidate(task_id=row[0], next_run_at=row[1]) for row in rows]
+
+    def claim_due(self, task_id: str, *, observed: str) -> Task | None:
+        with write_transaction(self.database_path) as db:
+            now = self.clock()
+            params = {"id": task_id, "observed": observed, "now": utc_text(now)}
+            row = db.execute(
+                """SELECT * FROM tasks WHERE task_id = :id AND enabled = 1
+                   AND next_run_at = :observed AND next_run_at <= :now""",
+                params,
+            ).fetchone()
+            if row is None:
+                return None
+            rule = ScheduleRule.from_task(_task(row))
+            params["next"] = utc_text(next_run_after(rule, after=now))
+            claimed = db.execute(
+                """UPDATE tasks SET next_run_at = :next
+                   WHERE task_id = :id AND enabled = 1 AND next_run_at = :observed
+                   AND next_run_at <= :now AND :next > :now RETURNING *""",
+                params,
+            ).fetchone()
+            return _task(claimed) if claimed else None

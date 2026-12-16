@@ -13,7 +13,11 @@ from ginus.tools.builtin.read_file import read_file
 from ginus.tools.builtin.web_search import web_search
 from ginus.tools.builtin.write_file import validated_bytes, write_file
 from ginus.tools.errors import ToolError, ToolResult
-from ginus.tools.files import inspect_write_target, relative_write_path
+from ginus.tools.files import (
+    inspect_write_target,
+    relative_write_path,
+    verify_write_target,
+)
 from ginus.tools.network import validate_url
 from ginus.tools.schemas import (
     FetchUrlArgs,
@@ -85,7 +89,13 @@ def _describe_write_file(args, runtime):
     relative = relative_write_path(root, args.path)
     path = relative.as_posix()
     size = len(validated_bytes(args.content))
-    expected = inspect_write_target(root, relative)
+    current = inspect_write_target(root, relative)
+    approved = getattr(runtime, "expected", None)
+    if approved is not None:
+        verify_write_target(root, relative, approved)
+        expected = approved
+    else:
+        expected = current
     return (
         CapabilityUse(
             spec=capability_spec("filesystem.write"),
@@ -160,11 +170,11 @@ REGISTRY = {
         impl=write_file,
         concurrency="thread",
         description=(
-            "Create or fully replace a UTF-8 text file (up to 4 MiB) in the session "
-            "workspace. Provide only a workspace-relative file path, never an absolute "
-            "path. Missing parent directories are created automatically. "
-            "Symbolic links and additional "
-            "roots are forbidden. Read existing files before rewriting."
+            "Write a UTF-8 text file (up to 4 MiB) in the session workspace. "
+            "The approved content replaces the complete file when the destination "
+            "already exists. Provide only a workspace-relative file path. Missing "
+            "parent directories are created automatically. Symbolic links and "
+            "additional roots are forbidden."
         ),
         capabilities=(capability_spec("filesystem.write"),),
         describe=_describe_write_file,

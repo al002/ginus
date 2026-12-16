@@ -1,4 +1,4 @@
-"""Create or replace a UTF-8 text file in the session workspace."""
+"""Write a UTF-8 text file in the session workspace."""
 
 import hashlib
 
@@ -26,7 +26,11 @@ def write_file(args: WriteFileArgs, runtime) -> ToolResult:
     root = runtime.root("workspace")
     raw = validated_bytes(args.content)
     path = write_within(
-        root, args.path, raw, before_commit=getattr(runtime, "before_commit", None)
+        root,
+        args.path,
+        raw,
+        expected=runtime.expected,
+        before_commit=getattr(runtime, "before_commit", None),
     )
     digest = hashlib.sha256(raw).hexdigest()
     return ok_result(

@@ -1,7 +1,9 @@
 import asyncio
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -43,7 +45,7 @@ def subscribe(ws, sid):
 
 
 @pytest.fixture
-def chat(tmp_path, monkeypatch):
+def chat(tmp_path, monkeypatch, request):
     monkeypatch.setenv("GINUS_API_TOKEN", "test-sidecar-token")
     monkeypatch.setenv("GINUS_CONFIG_FILE", str(tmp_path / "config.json"))
     clock = Mock(return_value=datetime(2026, 12, 15, tzinfo=UTC))
@@ -65,7 +67,8 @@ def chat(tmp_path, monkeypatch):
                             "id": "a",
                             "name": "write_file",
                             "args": {"path": "./a.txt", "content": "文" * 2001},
-                        }
+                        },
+                        *getattr(request, "param", []),
                     ],
                 ),
                 AIMessage(content="done"),
@@ -296,3 +299,63 @@ def test_deleted_session_cannot_decide(chat):
     )
     assert reply["type"] == "error"
     assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "chat",
+    [[{"id": "b", "name": "write_file", "args": {"path": "b.txt", "content": "B"}}]],
+    indirect=True,
+)
+@pytest.mark.parametrize("stop", ["before", "after", "dismiss", "unknown"])
+def test_stop_between_writes(chat, stop, monkeypatch):
+    from ginus.tools.registry import REGISTRY
+
+    _, ws, _, target, approval, path, _, model = chat
+    entered, release = Event(), Event()
+    entry = REGISTRY["write_file"]
+
+    def controlled(args, runtime):
+        if stop == "dismiss":
+            return entry.impl(args, runtime)
+        if stop == "after":
+            result = entry.impl(args, runtime)
+        entered.set()
+        assert release.wait(5)
+        if stop == "unknown":
+            raise OSError("outcome uncertain")
+        return result if stop == "after" else entry.impl(args, runtime)
+
+    monkeypatch.setitem(REGISTRY, "write_file", replace(entry, impl=controlled))
+    assert (
+        command(
+            ws,
+            "run.decide",
+            **target,
+            interrupt_id=approval["interrupt_id"],
+            decision="approve",
+        )["type"]
+        == "ack"
+    )
+    if stop == "dismiss":
+        status(ws, "waiting_approval")
+        assert command(ws, "run.dismiss", **target)["type"] == "ack"
+    else:
+        try:
+            assert entered.wait(5)
+            assert command(ws, "run.cancel", **target)["type"] == "ack"
+        finally:
+            release.set()
+        status(ws, "failed" if stop == "unknown" else "cancelled")
+    records = subscribe(ws, target["session_id"])["messages"]
+    assert [row["role"] for row in records] == ["user", "assistant"]
+    text = records[-1]["content"][0]["text"]
+    if stop in ("after", "dismiss"):
+        assert (
+            path.name in text and hashlib.sha256(path.read_bytes()).hexdigest() in text
+        )
+    else:
+        assert not path.exists()
+    if stop == "unknown":
+        assert "检查目标文件" in text
+    assert not path.with_name("b.txt").exists()
+    assert model.ainvoke.await_count == 1

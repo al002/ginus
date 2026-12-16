@@ -40,8 +40,9 @@ from ginus.persistence.conversations import ConversationStore
 from ginus.policy import PolicyEngine
 from ginus.services.agent import AgentService
 from ginus.services.sessions import SessionService
+from ginus.services.task_scheduler import TaskScheduler
 from ginus.services.tasks import TaskLaunchError, TaskService
-from ginus.storage import bootstrap_database, open_checkpointer
+from ginus.storage import bootstrap_database, instance_lock, open_checkpointer
 
 logger = logging.getLogger("ginus")
 PROTOCOL_VERSION = 1
@@ -64,6 +65,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        with instance_lock(app_data):
+            async with running_service(app):
+                yield
+
+    @asynccontextmanager
+    async def running_service(app: FastAPI):
         await asyncio.to_thread(bootstrap_database, database_path)
         async with open_checkpointer(data_dir / "checkpoints.sqlite3") as checkpointer:
             limits = Limits()
@@ -100,12 +107,18 @@ def create_app(
             app.state.checkpointer = checkpointer
             app.state.agent_service = service
             app.state.hub = hub
+            scheduler = TaskScheduler(
+                app.state.task_service, task_repository, clock=clock, wake=wake
+            )
+            app.state.task_scheduler = scheduler
+            scheduler.start()
             app.state.ready = True
             logger.info("[server] storage ready app_data=%s", app_data)
             try:
                 yield
             finally:
                 app.state.ready = False
+                await scheduler.stop()
                 await service.shutdown()
 
     app = FastAPI(lifespan=lifespan)

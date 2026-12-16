@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -171,3 +173,29 @@ def test_task_delete_only_unlinks_session(database, config):
             is None
         )
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_claim_due_once_after_edit(database, config):
+    now = datetime.fromisoformat("2026-12-15T00:00Z")
+    repository = TaskRepository(database, clock=lambda: now)
+    task = repository.create(config)
+    now = datetime.fromisoformat("2026-12-18T01:00Z")
+    (candidate,) = repository.list_due(now=now, batch_size=1)
+    repository.replace(task["task_id"], config.model_copy(update={"prompt": "updated"}))
+    start = Barrier(2)
+
+    def claim():
+        other = TaskRepository(database, clock=lambda: now)
+        start.wait(timeout=5)
+        return other.claim_due(candidate["task_id"], observed=candidate["next_run_at"])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(claim) for _ in range(2)]
+        results = [future.result() for future in futures]
+    assert results.count(None) == 1
+    (claimed,) = [row for row in results if row]
+    assert claimed["prompt"] == "updated"
+    assert datetime.fromisoformat(claimed["next_run_at"]) == datetime.fromisoformat(
+        "2026-12-19T01:00Z"
+    )
+    assert not repository.list_due(now=now, batch_size=1)

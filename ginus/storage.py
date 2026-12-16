@@ -1,6 +1,7 @@
 """Application storage bootstrap: schema migration and checkpoint store."""
 
-from contextlib import asynccontextmanager
+import os
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +12,26 @@ from langgraph.graph import END, START, StateGraph
 
 from ginus.persistence.database import write_transaction
 from ginus.persistence.migrations import apply_migrations
+
+
+@contextmanager
+def instance_lock(app_data: Path):
+    directory = app_data.resolve()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (directory / ".ginus.lock").open("a+b") as lock:
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError) as error:
+            raise RuntimeError("app_data_in_use") from error
+        yield
 
 
 def bootstrap_database(database_path: Path) -> None:
